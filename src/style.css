@@ -959,3 +959,59 @@ button.active {
   }
 }
 
+
+/* ---- Story game (src/game) ---- */
+.citizen-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  min-width: 150px;
+  max-width: 240px;
+  padding: 10px 24px 10px;
+  background: var(--panel-bg);
+  border: 1px solid var(--gold-dark);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
+  color: var(--text-main);
+  text-align: center;
+  pointer-events: auto;
+}
+.citizen-card .cc-name {
+  font-family: var(--font-serif);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--gold-light);
+}
+.citizen-card .cc-trade {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin: 2px 0 8px;
+}
+.citizen-card .cc-talk {
+  font-family: var(--font-serif);
+  font-size: 13px;
+  padding: 4px 18px;
+  color: var(--gold-light);
+  background: #2a2017;
+  border: 1px solid var(--gold-dark);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.citizen-card .cc-talk:hover { background: #3a2c1e; }
+.citizen-card .cc-close {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 14px;
+  width: 14px;
+  height: 14px;
+  min-width: 0;
+  padding: 0;
+  box-shadow: none;
+  cursor: pointer;
+}

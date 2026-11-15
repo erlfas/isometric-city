@@ -142,6 +142,48 @@ def assign_woodcutters(parcels, citizens):
         c["carriedItem"] = "Felling Axe & Iron Wedges"
 
 
+PLAYER_PARCEL = "p_001_player_workshop"
+
+
+def empty_player_lodging(parcels, citizens):
+    """Post-pass with its own RNG: the player's lodging (Jan of Sandomierz, docs/rpg_plan.md)
+    has no residents and no workers. Residents move to other suburb houses without a craft,
+    the joiners to the suburb's other carpenters (any carpenter if it has none)."""
+    rng = random.Random(1392_13)
+    by_id = {p["id"]: p for p in parcels}
+    lodging = by_id[PLAYER_PARCEL]
+    homes = [p for p in parcels if p["district"] == "krakow_suburb" and not p.get("isShed")
+             and not p.get("craft") and p["id"] != PLAYER_PARCEL]
+    shops = [p for p in parcels if p["id"] != PLAYER_PARCEL and (p.get("craft") or {}).get("id") == "carpenter"]
+    near = [p for p in shops if p["district"] == "krakow_suburb"] or shops
+    cits = {c["id"]: c for c in citizens}
+
+    def move(c, key, old, new):
+        for s in c["schedule"]:
+            if s["location"] == old:
+                s["location"] = new
+        c[key] = new
+
+    for cid in list(lodging["residents"]):
+        c = cits[cid]
+        home = rng.choice(homes)
+        home["residents"].append(cid)
+        move(c, "homeParcelId", PLAYER_PARCEL, home["id"])
+        c["bedNumber"] = len(home["residents"])
+    for cid in list(lodging["workplaceFor"]):
+        c = cits[cid]
+        shop = rng.choice(near)
+        shop["workplaceFor"].append(cid)
+        move(c, "workParcelId", PLAYER_PARCEL, shop["id"])
+        c["trade"] = shop["craft"]["name"]
+    lodging["residents"] = []
+    lodging["workplaceFor"] = []
+    # No workshop any more: drawn as a house with a door and rooms (parcel-kind.ts), not
+    # the doorless logging camp a suburb carpenter's parcel may become.
+    lodging["craft"] = None
+    lodging["name"] = "Lodging of Jan of Sandomierz (the town scribe's house)"
+
+
 # The Bystrzyca (south-east of the city). Mouth and source lie just off the ground plane
 # (x -350..350, z -275..275) so the river runs off both map edges.
 RIVER_START = (-140.0, -292.0)
@@ -2621,6 +2663,7 @@ def generate_lublin_city_plan():
     grounds, industry_sites = add_industry(parcels, citizens, vegetation, paths, river)
     stable_grounds, industry_sites["stable"] = add_stable(parcels, citizens, vegetation)
     grounds += stable_grounds
+    empty_player_lodging(parcels, citizens)   # before the clash pass: it changes the model drawn
     resolve_clashes(parcels, wall_points, civic_landmarks, castle_elements, vegetation)
     route_stable_road(parcels, wall_points, vegetation, paths)
     props = add_props(parcels, wall_points, vegetation, paths)

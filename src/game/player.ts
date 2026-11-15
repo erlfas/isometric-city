@@ -1,0 +1,104 @@
+import type { CityPlan, Citizen } from '../types';
+import type { SimulationEngine } from '../engine/simulation';
+import type { ThreeIsometricRenderer } from '../engine/three-renderer';
+import type { Building } from '../engine/building-anchors';
+
+/**
+ * Jan of Sandomierz, the player (docs/rpg_plan.md M1): a citizen of the simulation with
+ * `controlled: true`, so life.ts plans nothing for him. Click-to-move goes through
+ * sim.driveTo, WASD through sim.steerControlled (camera-relative), and the camera stays on
+ * him (renderer.focusCitizen).
+ *
+ * Until his own kit (char_scribe, M7) he wears the merchant kit with a fixed sober look:
+ * black chaperon, dark fitted gown, a ledger in the left hand, no chain of office.
+ */
+export const JAN_ID = 'cit_jan';
+export const JAN_HOME = 'p_001_player_workshop';
+
+/** He arrives by the Kraków road: this far outside the Kraków Gate, on the road. */
+const SPAWN_OUT = 20;
+
+/** Jan as a plan citizen, added to the plan before the simulation is built. */
+export function addJan(plan: CityPlan): Citizen {
+  const gate = plan.defense.perimeterPoints.find((p) => p.id === 'gate_krakow') ?? { x: -160, z: -80 };
+  const l = Math.hypot(gate.x, gate.z) || 1;
+  const jan: Citizen = {
+    id: JAN_ID,
+    name: 'Jan of Sandomierz',
+    gender: 'male',
+    trade: 'Scribe',
+    guildRank: 'scribe',
+    wealthClass: 'burgher',
+    homeParcelId: JAN_HOME,
+    bedNumber: 1,
+    workParcelId: JAN_HOME,
+    walletGroschen: 40,
+    carriedItem: 'Letter of appointment',
+    schedule: [],
+    controlled: true,
+    look: {
+      choices: { sex: 'm', hat: 'chaperon', gownsleeve: 'fitted', ledger: 'yes', chain: 'no', beard: 'none', hair: 'short' },
+      colors: { gown: '#26232b', fur: '#2e241c', hat: '#1c1a1d', hose: '#1f1d1f', belt: '#3a2a1c', shoes: '#2b211a', hood: '#1c1a1d' },
+    },
+    currentX: gate.x + (gate.x / l) * SPAWN_OUT,
+    currentZ: gate.z + (gate.z / l) * SPAWN_OUT,
+  };
+  plan.citizens.push(jan);
+  plan.parcels.find((p) => p.id === JAN_HOME)?.residents.push(JAN_ID);
+  return jan;
+}
+
+export class Player {
+  readonly jan: Citizen;
+  private keys = new Set<string>();
+  private steering = false;
+
+  private sim: SimulationEngine;
+  private renderer: ThreeIsometricRenderer;
+
+  constructor(sim: SimulationEngine, renderer: ThreeIsometricRenderer) {
+    this.sim = sim;
+    this.renderer = renderer;
+    const jan = sim.citizens.find((c) => c.id === JAN_ID);
+    if (!jan) throw new Error('Jan is not in the plan (addJan before the simulation)');
+    this.jan = jan;
+    renderer.focusCitizen = jan;
+  }
+
+  /** Walk to a ground point, or into a building (by its door nearest the point). */
+  walkTo(x: number, z: number, building: Building | null = null): boolean {
+    this.renderer.recentre();
+    return this.sim.driveTo(JAN_ID, { x, z, building });
+  }
+
+  /** Movement keys (WASD) held down. */
+  key(code: string, down: boolean): void {
+    if (down) this.keys.add(code); else this.keys.delete(code);
+  }
+
+  releaseKeys(): void { this.keys.clear(); }
+
+  /** Per frame: WASD -> a wished direction relative to the screen. */
+  update(): void {
+    const k = this.keys;
+    const up = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0);
+    const right = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
+    if (!up && !right) {
+      if (this.steering) { this.steering = false; this.sim.steerControlled(JAN_ID, 0, 0); }
+      return;
+    }
+    // Screen up = the camera's view direction flattened onto the ground.
+    const yaw = this.renderer.currentRotationAngle + Math.PI / 4;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    const rx = -fz, rz = fx;
+    let dx = fx * up + rx * right, dz = fz * up + rz * right;
+    const l = Math.hypot(dx, dz);
+    dx /= l; dz /= l;
+    if (!this.steering) this.renderer.recentre();
+    this.steering = true;
+    this.sim.steerControlled(JAN_ID, dx, dz);
+  }
+
+  get x(): number { return this.jan.currentX ?? 0; }
+  get z(): number { return this.jan.currentZ ?? 0; }
+}

@@ -1,6 +1,7 @@
 import { LINEUP_ROW, LINEUP_ROW_GAP, LINEUP_STEP, type ThreeIsometricRenderer } from './engine/three-renderer';
 import type { SimulationEngine } from './engine/simulation';
 import type { Soundscape } from './engine/audio';
+import type { Citizen } from './types';
 import * as THREE from 'three';
 import { roomCentre } from './engine/interiors';
 
@@ -26,8 +27,16 @@ import { roomCentre } from './engine/interiors';
  *   &cutaway=<parcelId | model[,n[,zoom[,quadrant[,storey]]]]>   look into a building (roof
  *                                    faded, furniture and people inside shown; storey 1 = the
  *                                    upper floor), camera on it unless cam/model given
+ *   &inspect=<index|id>             the registry inspector (needs, schedule, Track Citizen) for
+ *                                    one citizen; a developer tool, not on the player's screen
+ *   &jan=x,z                        Jan walks to (x, z) (camera back on him)
  *
- * window.__lublin: { renderer, sim, audio, ready, snapTo(x,z,zoom?,q?), find(model), stats() }
+ * The camera stays on Jan (renderer.focusCitizen); cam= / model= / door= / cutaway= free it
+ * until the player moves him, follow= overrides it.
+ *
+ * window.__lublin: { renderer, sim, audio, ready, snapTo(x,z,zoom?,q?), find(model), stats(), game }
+ *   game: Jan and the gates (main.ts): jan(), walkTo(x,z), enter(parcel|model,n), steer(dx,dz),
+ *         openWicket(gateId), gateState(), card(), tap(sx,sy)
  *   audio.debugState(): context state, music, crowd level, audible workshops
  * Read any of it from a script: node scripts/probe.mjs "<hash>" "__lublin.stats()"
  * `ready` turns true after the first frame with the scene populated.
@@ -36,11 +45,18 @@ import { roomCentre } from './engine/interiors';
  *  rotation (checked by screenshot); zoom close enough to judge faces. */
 const LINEUP_SPOT = [-15.5, -25.5, 3.5] as const;
 
-export function installDebugHooks(renderer: ThreeIsometricRenderer, sim: SimulationEngine, audio: Soundscape): void {
+export interface DebugExtras {
+  inspect: (c: Citizen) => void;
+  game: { walkTo: (x: number, z: number) => boolean } & Record<string, unknown>;
+}
+
+export function installDebugHooks(renderer: ThreeIsometricRenderer, sim: SimulationEngine, audio: Soundscape,
+  extras?: DebugExtras): void {
   const api = {
     renderer,
     sim,
     audio,
+    game: extras?.game,
     ready: false,
     snapTo: (x: number, z: number, zoom?: number, q?: number) => renderer.snapTo(x, z, zoom, q),
     find: (model: string) => renderer.findInstances(model),
@@ -163,6 +179,16 @@ export function installDebugHooks(renderer: ThreeIsometricRenderer, sim: Simulat
         renderer.snapTo(c.currentX ?? 0, c.currentZ ?? 0, num(zoom) ?? 16);
         renderer.followingCitizen = c;
       }, 250);
+    }
+    const inspect = params.get('inspect');
+    if (inspect && extras) {
+      const c = /^\d+$/.test(inspect) ? sim.citizens[Number(inspect)] : sim.citizens.find((x) => x.id === inspect);
+      if (c) extras.inspect(c); else console.warn(`[debug] inspect: no citizen "${inspect}"`);
+    }
+    const jan = params.get('jan');
+    if (jan && extras) {
+      const [x, z] = jan.split(',').map(Number);
+      extras.game.walkTo(x, z);
     }
     // Showcase: loaded models (placed or not) side by side across the screen at the cam point.
     showcaseGroup?.removeFromParent();

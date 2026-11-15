@@ -107,6 +107,8 @@ export const LINEUP_ROW_GAP = 3.5;
 
 /** Cutaway: walls kept up to this height above the floor of the entered storey (m). */
 const CUT_STOREY = 2.2;
+/** Seconds a pan away from the focus citizen holds before the camera goes back. */
+const PAN_HOLD = 3;
 /** How far a building between the camera and the followed citizen fades (1 = gone). */
 const OCCLUDER_FADE = 0.85;
 /** Lit window glass at night (linear emissive, times nightFactor). */
@@ -181,7 +183,15 @@ export class ThreeIsometricRenderer {
   // Speech bubbles data
   public activeBubbles: { id: string; text: string; x: number; y: number; z: number; timer: number }[] = [];
   public hoveredCitizen: Citizen | null = null;
+  /** Debug only (hash `follow=`): the camera follows this citizen instead of the focus. */
   public followingCitizen: Citizen | null = null;
+  /** The camera stays centred on this citizen (the player's), cutaway keyed on them. A
+   *  pan (panBy) shifts the view for PAN_HOLD s or until they move; jumpTo / snapTo free the
+   *  camera (debug views) until recentre(). */
+  public focusCitizen: Citizen | null = null;
+  private free = false;
+  private panOffset = new THREE.Vector3();
+  private panHold = 0;
 
   // Raycasting for touch & click picking
   private raycaster = new THREE.Raycaster();
@@ -995,6 +1005,7 @@ export class ThreeIsometricRenderer {
     if (trade.includes('stone') || trade.includes('mason') || trade.includes('quarry')) return 'char_stonemason';
     if (trade.includes('wood') || trade.includes('sawyer') || trade.includes('forester') || trade.includes('lumber')) return 'char_woodcutter';
     if (trade.includes('friar') || trade.includes('vicar') || trade.includes('priest') || trade.includes('monk') || trade.includes('cleric')) return 'char_friar';
+    if (trade.includes('scribe')) return 'char_merchant'; // until char_scribe (docs/rpg_plan.md M7)
     if (trade.includes('halberd') || trade.includes('guard') || trade.includes('watch') || trade.includes('soldier') || trade.includes('crossbow')) return 'char_guard';
     if (wealth === 'patrician' || trade.includes('merchant') || trade.includes('factor') || trade.includes('burgomaster') || rank.includes('merchant')) return 'char_merchant';
     if (c.gender === 'female') return 'char_townswoman';
@@ -1097,7 +1108,7 @@ export class ThreeIsometricRenderer {
     const room = inside ?? (this.peek && this.peek.doors.length ? { b: this.peek, door: this.peek.doors[0] } : null);
     const o = this.cutRay.origin;
     let focus = false;
-    const c = this.followingCitizen;
+    const c = this.cameraCitizen;
     this.cutY = Infinity;
     if (room) {
       // The storey the followed citizen is on (or the one picked by tapping): its walls stop
@@ -1231,10 +1242,16 @@ totalEmissiveRadiance += vec3(${g.r.toFixed(3)}, ${g.g.toFixed(3)}, ${g.b.toFixe
   }
 
   public updateCamera(dt: number): void {
-    // Follow citizen if tracking is active
-    if (this.followingCitizen) {
-      this.targetPos.x = this.followingCitizen.currentX ?? this.targetPos.x;
-      this.targetPos.z = this.followingCitizen.currentZ ?? this.targetPos.z;
+    // Follow citizen if tracking is active (debug), else stay on the focus.
+    const f = this.cameraCitizen;
+    if (f) {
+      if (this.panHold > 0) {
+        this.panHold -= dt;
+        if (f.isMoving || f !== this.focusCitizen) this.panHold = 0;
+      }
+      if (this.panHold <= 0) this.panOffset.set(0, 0, 0);
+      this.targetPos.x = (f.currentX ?? this.targetPos.x) + this.panOffset.x;
+      this.targetPos.z = (f.currentZ ?? this.targetPos.z) + this.panOffset.z;
     }
 
     // Smooth camera center lerping
@@ -1463,17 +1480,39 @@ totalEmissiveRadiance += vec3(${g.r.toFixed(3)}, ${g.g.toFixed(3)}, ${g.b.toFixe
     this.targetRotationAngle = this.rotationQuadrant * (Math.PI / 2);
   }
 
+  /** Who the camera is on: the debug-followed citizen, else the focus unless freed. */
+  get cameraCitizen(): Citizen | null {
+    return this.followingCitizen ?? (this.free ? null : this.focusCitizen);
+  }
+
+  /** Back on the focus citizen (after a debug jump or a pan). */
+  public recentre(): void {
+    this.free = false;
+    this.panHold = 0;
+    this.panOffset.set(0, 0, 0);
+  }
+
   public panBy(dx: number, dy: number): void {
     this.followingCitizen = null; // Break follow tracking on manual pan
     const invZoom = this.zoom / this.canvas.clientHeight;
-    const yaw = this.currentRotationAngle;
+    // Screen right and screen down on the ground (the camera sits along (sin yaw, cos yaw));
+    // a pixel down covers 1 / sin(pitch) = 1.73 times the ground of a pixel across.
+    const yaw = this.currentRotationAngle + Math.PI / 4;
     const cosY = Math.cos(yaw);
     const sinY = Math.sin(yaw);
 
     // Unproject delta screen coordinates
-    const wx = (dx * cosY + dy * sinY) * invZoom * 1.5;
-    const wz = (-dx * sinY + dy * cosY) * invZoom * 1.5;
+    const wx = (dx * cosY + dy * sinY * 1.732) * invZoom;
+    const wz = (-dx * sinY + dy * cosY * 1.732) * invZoom;
 
+    if (this.cameraCitizen) {
+      // A look around: held a few seconds, then back on the focus.
+      this.panOffset.x += wx; this.panOffset.z += wz;
+      const l = Math.hypot(this.panOffset.x, this.panOffset.z), max = this.zoom * 1.5;
+      if (l > max) this.panOffset.multiplyScalar(max / l);
+      this.panHold = PAN_HOLD;
+      return;
+    }
     this.targetPos.x += wx;
     this.targetPos.z += wz;
   }
@@ -1492,6 +1531,7 @@ totalEmissiveRadiance += vec3(${g.r.toFixed(3)}, ${g.g.toFixed(3)}, ${g.b.toFixe
 
   public jumpTo(x: number, z: number, zoomLevel?: number): void {
     this.followingCitizen = null;
+    this.free = true;
     this.targetPos.set(x, 0, z);
     if (zoomLevel) this.targetZoom = zoomLevel;
   }

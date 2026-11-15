@@ -424,6 +424,9 @@ export class CitizenCrowd {
         Object.assign(choices, t.pick);
         if (t.dim) for (const [slot, col] of Object.entries(colors)) if (!/^(skin|hair)/.test(slot)) col.multiplyScalar(t.dim);
       }
+      // A fixed look (the hero, the story cast) over the drawn one.
+      if (c.look?.choices) Object.assign(choices, c.look.choices);
+      for (const [slot, hex] of Object.entries(c.look?.colors ?? {})) colors[slot] = new THREE.Color(hex);
     }
     const sexScale = female ? 0.94 : 1.0;
     const ageScale = age < 0.2 ? 0.96 : 1.0;

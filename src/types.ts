@@ -108,6 +108,11 @@ export interface Citizen {
   pose?: 'lie' | 'sit' | 'ride';
   /** Carrying home: loaves in the crook of the left arm, or a full bucket in the right hand. */
   carrying?: 'bread' | 'water';
+  /** Driven by the player (src/game/player.ts), not by life.ts: SimulationEngine.driveTo / steerControlled. */
+  controlled?: boolean;
+  /** Fixed appearance instead of the one drawn from the id (citizen-crowd.ts): variant
+   *  choices (group -> option) and slot colours (slot -> hex), applied over the random look. */
+  look?: { choices?: Record<string, string>; colors?: Record<string, string> };
 }
 
 export interface StreetNode {

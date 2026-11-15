@@ -18,6 +18,10 @@ import { StableCrew } from './engine/stable-crew';
 import { UIController } from './ui/inspector';
 import { IsometricCamera } from './engine/camera';
 import { TouchGestureManager } from './engine/touch';
+import { addJan, Player } from './game/player';
+import { Gates, GATE_NAMES } from './game/gates';
+import { Interact } from './game/interact';
+import { CitizenCard } from './game/ui/citizen-card';
 
 async function bootstrap() {
   console.log('[Lublin 1392] Bootstrapping high-fidelity 3D medieval city simulation...');
@@ -66,7 +70,17 @@ async function bootstrap() {
   const nav = new NavGrid(-350, -275, 350, 275, placed, [...buildings.seeds(), { x: -15.5, z: -25.5 }], river,
     bridgeOpenings(plan.river), new GroundPatches(placed));
   console.log(`[Lublin 1392] Navigation grid ${nav.w}x${nav.h} built in ${nav.buildMs.toFixed(0)} ms (${buildings.all.length} buildings with doors/spots).`);
+  // Jan of Sandomierz, the player (src/game/player.ts): a controlled citizen of the sim.
+  addJan(plan);
   const sim = new SimulationEngine(plan, spatialGrid, nav, buildings);
+  // Day 1 begins at matins, Jan on the Kraków road outside the gate.
+  sim.setTime(5);
+  const player = new Player(sim, threeRenderer);
+  const gates = new Gates(plan, sim);
+  // Looking from the road toward the town: the gate ahead of him.
+  threeRenderer.snapTo(player.x, player.z, 30, 2);
+  threeRenderer.recentre();
+  updateCompassUI();
   const audio = new Soundscape();
   audio.configure(plan);
   // Birds over the forest and the river (territory from plan.vegetation + plan.river).
@@ -88,9 +102,22 @@ async function bootstrap() {
 
   // Dummy fallback camera for UIController
   const dummyCamera = new IsometricCamera(window.innerWidth, window.innerHeight);
+  // The registry inspector (needs, schedule, following) is a developer tool now: debug hash
+  // `inspect=` (debug-hooks.ts). The player gets the citizen card.
   const ui = new UIController(sim, dummyCamera);
-  ui.onFollowToggle = (c) => {
-    threeRenderer.followingCitizen = c;
+  ui.onFollowToggle = (c) => { threeRenderer.followingCitizen = c; };
+  const card = new CitizenCard(document.getElementById('app') ?? document.body);
+  const interact = new Interact(sim, threeRenderer, player, card);
+  card.onTalk = (c) => {
+    // Conversations come in M2 (docs/rpg_plan.md).
+    console.log(`[game] talk to ${c.name} (${c.id}): dialogue arrives in M2`);
+    card.hide();
+  };
+  let barredT = 0;
+  sim.onBarred = (c, gate) => {
+    if (c !== player.jan || performance.now() - barredT < 4000) return;
+    barredT = performance.now();
+    ui.showEventNotification(`${(GATE_NAMES[gate.id] ?? 'The gate').replace(/^the/, 'The')} is shut for the night. It opens at matins.`);
   };
 
   // Bell Toll notification binding
@@ -169,54 +196,15 @@ async function bootstrap() {
   // -------------------------------------------------------------
   const viewportContainer = document.getElementById('viewport-container') || webglCanvas;
 
+  // Tap / left-click acts (src/game/interact.ts): a citizen's card, walk into a building,
+  // walk to a point. A second tap is just another tap.
   function handleSelection(screenX: number, screenY: number) {
     audio.init();
-
-    // 1. Check if tapped on a citizen (touch tolerance radius 36px)
-    const closestCit = threeRenderer.citizenAt(sim.citizens, screenX, screenY, 36);
-
-    if (closestCit) {
-      threeRenderer.hoveredCitizen = closestCit;
-      ui.inspectCitizen(closestCit);
-      if ('vibrate' in navigator) navigator.vibrate?.(15);
-      return;
-    }
-
-    // 2. A building under the pointer: look inside (tap it again to close it), inspect its parcel.
-    //    Otherwise raycast to the ground plane for parcel picking.
-    const picked = threeRenderer.pickBuilding(screenX, screenY, sim.buildings.all);
-    // Tapping the open building again goes up a storey, and closes it from the top one.
-    const storeys = picked?.interior?.rooms.length ?? 1;
-    if (picked && picked === threeRenderer.peek && threeRenderer.peekStorey + 1 < storeys) threeRenderer.peekStorey++;
-    else {
-      threeRenderer.peek = picked && picked !== threeRenderer.peek ? picked : null;
-      threeRenderer.peekStorey = 0;
-    }
-    const groundHit = threeRenderer.screenToGround(screenX, screenY);
-    if (picked || groundHit) {
-      const hitParcel = (picked?.parcelId ? sim.parcelMap.get(picked.parcelId) : undefined)
-        ?? (groundHit ? spatialGrid.findParcelAt(groundHit.x, groundHit.z) : null);
-      if (hitParcel) {
-        threeRenderer.hoveredCitizen = null;
-        ui.inspectParcel(hitParcel);
-        if ('vibrate' in navigator) navigator.vibrate?.(10);
-        return;
-      }
-    }
-
-    // 3. Tapped empty ground
-    ui.closeInspector();
-    threeRenderer.hoveredCitizen = null;
+    interact.tap(screenX, screenY, lastPointer !== 'mouse');
   }
-
-  function handleDoubleTap(screenX: number, screenY: number) {
-    const groundHit = threeRenderer.screenToGround(screenX, screenY);
-    if (groundHit) {
-      // Smoothly focus on tapped ground point and zoom in
-      threeRenderer.jumpTo(groundHit.x, groundHit.z, Math.max(16.0, threeRenderer.targetZoom * 0.75));
-      if ('vibrate' in navigator) navigator.vibrate?.(25);
-    }
-  }
+  let lastPointer = 'mouse';
+  window.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; }, { capture: true });
+  const handleDoubleTap = handleSelection;
 
   // Initialize unified TouchGestureManager for single/multi-touch and clicks
   new TouchGestureManager(viewportContainer, {
@@ -284,7 +272,7 @@ async function bootstrap() {
     if ('vibrate' in navigator) navigator.vibrate?.(10);
   });
   document.getElementById('btn-recenter')?.addEventListener('click', () => {
-    threeRenderer.jumpTo(0, 0, 24);
+    threeRenderer.recentre();
     if ('vibrate' in navigator) navigator.vibrate?.(15);
   });
 
@@ -294,29 +282,22 @@ async function bootstrap() {
     if (el) el.textContent = headings[threeRenderer.rotationQuadrant];
   }
 
-  // Landmark Quick Jumps
-  document.querySelectorAll('[data-landmark]').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      const landmark = (e.currentTarget as HTMLElement).getAttribute('data-landmark');
-      if (landmark === 'rynek') threeRenderer.jumpTo(0, 0, 24);
-      else if (landmark === 'krakow_gate') threeRenderer.jumpTo(-160, -80, 28);
-      else if (landmark === 'grodzka_gate') threeRenderer.jumpTo(190, 20, 28);
-      else if (landmark === 'castle') threeRenderer.jumpTo(275, 85, 32);
-      else if (landmark === 'workshop') threeRenderer.jumpTo(-235, -120, 22);
-      if ('vibrate' in navigator) navigator.vibrate?.(12);
-    });
-  });
-
-  // Keyboard navigation
+  // Keyboard: WASD walks Jan (camera-relative), arrows look around for a moment (the camera
+  // goes back to him after a few seconds or when he moves), Q/E rotate, Space pauses, hold C
+  // to look into the building under the mouse, Esc closes the card.
+  const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD']);
   window.addEventListener('keydown', (e) => {
-    const panStep = threeRenderer.zoom * 0.4;
-    if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') threeRenderer.panBy(0, -panStep);
-    else if (e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') threeRenderer.panBy(0, panStep);
-    else if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') threeRenderer.panBy(-panStep, 0);
-    else if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') threeRenderer.panBy(panStep, 0);
+    if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+    const panStep = window.innerHeight * 0.15; // screen pixels
+    if (MOVE_KEYS.has(e.code)) { player.key(e.code, true); return; }
+    if (e.key === 'ArrowUp') threeRenderer.panBy(0, -panStep);
+    else if (e.key === 'ArrowDown') threeRenderer.panBy(0, panStep);
+    else if (e.key === 'ArrowLeft') threeRenderer.panBy(-panStep, 0);
+    else if (e.key === 'ArrowRight') threeRenderer.panBy(panStep, 0);
     else if (e.key === 'q' || e.key === 'Q') { threeRenderer.rotateCounterClockwise(); updateCompassUI(); }
     else if (e.key === 'e' || e.key === 'E') { threeRenderer.rotateClockwise(); updateCompassUI(); }
-    else if (e.key === ' ') sim.togglePause();
+    else if (e.key === ' ') { e.preventDefault(); document.getElementById('btn-play-pause')?.click(); }
+    else if (e.key === 'Escape') card.hide();
     else if ((e.key === 'c' || e.key === 'C') && !e.repeat) {
       // Hold C: look into the building under the mouse.
       threeRenderer.peek = threeRenderer.pickBuilding(mouse.x, mouse.y, sim.buildings.all);
@@ -325,8 +306,10 @@ async function bootstrap() {
   });
   let peekByKey = false;
   window.addEventListener('keyup', (e) => {
+    if (MOVE_KEYS.has(e.code)) player.key(e.code, false);
     if ((e.key === 'c' || e.key === 'C') && peekByKey) { threeRenderer.peek = null; peekByKey = false; }
   });
+  window.addEventListener('blur', () => player.releaseKeys());
 
   // Main Loop
   let lastTime = performance.now();
@@ -355,14 +338,17 @@ async function bootstrap() {
     const dt = Math.min((now - lastTime) / 1000.0, 0.1);
     lastTime = now;
 
-    // 1. Update Simulation
+    // 1. Update Simulation (the player's keys and the gates first)
+    player.update();
+    gates.update();
     sim.update(dt);
+    interact.update();
 
     // 2. Update Three.js camera & lighting
     threeRenderer.updateCamera(dt);
     if (hoverMoved) {
       hoverMoved = false;
-      threeRenderer.hoveredCitizen = threeRenderer.citizenAt(sim.citizens, mouse.x, mouse.y, 28);
+      threeRenderer.hoveredCitizen = interact.citizenAt(mouse.x, mouse.y, 28);
     }
     // Full steering only in view (plus a margin); everyone else glides (M8). Used next frame.
     threeRenderer.groundView(view);
@@ -370,9 +356,9 @@ async function bootstrap() {
     // The wagon places its riders (carried citizens) and harnessed horses for this frame.
     wagon.update(sim.simTimeHours);
     threeRenderer.updateDayNightLighting(sim.simTimeHours);
-    // Cutaway: the followed citizen's building (or the peeked one) opens up, and the people
-    // inside it - hidden while indoors - are drawn for this frame.
-    const followed = threeRenderer.followingCitizen;
+    // Cutaway: Jan's building (or the debug-followed citizen's, or the peeked one) opens up,
+    // and the people inside it - hidden while indoors - are drawn for this frame.
+    const followed = threeRenderer.cameraCitizen;
     const inside = followed ? sim.insideOf(followed) : null;
     threeRenderer.updateCutaway(dt, inside);
     const room = inside?.b ?? threeRenderer.peek;
@@ -417,6 +403,7 @@ async function bootstrap() {
 
     // 4. Render 2.5D Speech Bubbles and Hover Prompt on Overlay Canvas
     renderOverlayUI(overlayCtx, threeRenderer);
+    card.update(threeRenderer);
 
     // 5. Update HUD
     ui.updateHUD();
@@ -426,7 +413,7 @@ async function bootstrap() {
   function renderOverlayUI(ctx: CanvasRenderingContext2D, renderer: ThreeIsometricRenderer) {
     // Nothing to show and nothing to wipe: leave the canvas alone, so the browser does not
     // re-composite a full-screen layer on every frame.
-    const busy = renderer.activeBubbles.length > 0 || !!renderer.hoveredCitizen;
+    const busy = renderer.activeBubbles.length > 0 || !!renderer.hoveredCitizen || !!interact.target;
     if (!busy && !overlayDrawn) return;
     overlayDrawn = busy;
     ctx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
@@ -470,40 +457,29 @@ async function bootstrap() {
       ctx.restore();
     }
 
-    // Render Hover Interaction Prompt (matching image 3 & 4: "[E] Stach z Ponikwody, visitor to the fair")
+    // A ring under the citizen the mouse is over (click shows their card).
     if (renderer.hoveredCitizen) {
       const c = renderer.hoveredCitizen;
-      const sp = renderer.worldToScreen(c.currentX ?? 0, 1.8, c.currentZ ?? 0);
-
       ctx.save();
-      // Draw indicator circle under feet
       ctx.strokeStyle = '#ffd700';
       ctx.lineWidth = 2;
-      const groundPos = renderer.worldToScreen(c.currentX ?? 0, 0.05, c.currentZ ?? 0);
+      const groundPos = renderer.worldToScreen(c.currentX ?? 0, (c.y ?? 0) + 0.05, c.currentZ ?? 0);
       ctx.beginPath();
       ctx.ellipse(groundPos.x, groundPos.y, 14, 7, 0, 0, Math.PI * 2);
       ctx.stroke();
-
-      // Draw bottom pill prompt: [E] Name, trade
-      const labelText = `[E] ${c.name}, ${c.trade.toLowerCase()}`;
-      ctx.font = '600 13px serif';
-      const tw = ctx.measureText(labelText).width;
-      const pw = tw + 20;
-      const ph = 26;
-      const px = sp.x - pw * 0.5;
-      const py = sp.y - 35;
-
-      ctx.fillStyle = 'rgba(15, 12, 10, 0.95)';
-      ctx.strokeStyle = '#e6be60';
+      ctx.restore();
+    }
+    // Where Jan is walking to.
+    const t = interact.target;
+    if (t) {
+      const p = renderer.worldToScreen(t.x, 0.05, t.z);
+      const s = 120 / renderer.zoom;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(243, 229, 171, 0.85)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.roundRect(px, py, pw, ph, 4);
-      ctx.fill();
+      ctx.ellipse(p.x, p.y, s * 2, s, 0, 0, Math.PI * 2);
       ctx.stroke();
-
-      ctx.fillStyle = '#ffffff';
-      ctx.textAlign = 'center';
-      ctx.fillText(labelText, sp.x, py + 18);
       ctx.restore();
     }
   }
@@ -512,7 +488,25 @@ async function bootstrap() {
   // detail level has hysteresis: it must not depend on whether a frame ran at the start view).
   if (import.meta.env.DEV) {
     const { installDebugHooks } = await import('./debug-hooks');
-    installDebugHooks(threeRenderer, sim, audio);
+    installDebugHooks(threeRenderer, sim, audio, {
+      inspect: (c) => ui.inspectCitizen(c),
+      game: {
+        player, gates,
+        /** Jan's position, phase and destination. */
+        jan: () => sim.controlState(player.jan.id),
+        walkTo: (x: number, z: number) => player.walkTo(x, z),
+        /** Into a building by parcel id or model[,n] (its door nearest Jan). */
+        enter: (id: string, n = 0) => {
+          const b = sim.buildings.byParcel.get(id) ?? sim.buildings.byModel.get(id)?.[n];
+          return b ? player.walkTo(player.x, player.z, b) : false;
+        },
+        steer: (dx: number, dz: number) => sim.steerControlled(player.jan.id, dx, dz),
+        openWicket: (gateId: string) => gates.openWicket(gateId),
+        gateState: () => gates.lines.map(({ id, shut, passes }) => ({ id, shut, passes })),
+        card: () => card.citizen?.id ?? null,
+        tap: (sx: number, sy: number) => interact.tap(sx, sy, false),
+      },
+    });
     installBirdDebug(birds, threeRenderer.camera, (x, z, zoom) => threeRenderer.snapTo(x, z, zoom));
     installWildlifeDebug(wildlife, (x, z, zoom) => threeRenderer.snapTo(x, z, zoom));
     installHorseDebug(horses, (x, z, zoom) => threeRenderer.snapTo(x, z, zoom));

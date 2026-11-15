@@ -472,12 +472,7 @@
       "elevation": 0.5,
       "buildingType": "thatched_plebeian_wattle_daub",
       "isShed": false,
-      "craft": {
-        "id": "carpenter",
-        "name": "Master Joiner & Cartwright",
-        "sign": "Golden Compass & Framing Chisel",
-        "guild": "Guild of Woodworkers"
-      },
+      "craft": null,
       "aging": {
         "ageYears": 25,
         "ridgeSag": 0.112,
@@ -494,31 +489,15 @@
       ],
       "scaffolding": false,
       "wealthClass": "artisan",
-      "residents": [
-        "cit_0108",
-        "cit_0904",
-        "cit_1362",
-        "cit_1403",
-        "cit_1410",
-        "cit_1474"
-      ],
-      "workplaceFor": [
-        "cit_0108",
-        "cit_0685",
-        "cit_0737",
-        "cit_0738",
-        "cit_0839",
-        "cit_0904",
-        "cit_1118",
-        "cit_1362"
-      ],
+      "residents": [],
+      "workplaceFor": [],
       "commodities": {
         "rye_sacks": 7,
         "salted_herring_kilderkins": 3,
         "tallow_candles": 43,
         "grosze": 209
       },
-      "name": "Mistrzowski Warsztat Grzesznika (Player's Guild Workshop)",
+      "name": "Lodging of Jan of Sandomierz (the town scribe's house)",
       "isPlayerProperty": true
     },
     {
@@ -10874,7 +10853,10 @@
         "cit_0251",
         "cit_0330",
         "cit_0851",
-        "cit_1284"
+        "cit_1284",
+        "cit_0685",
+        "cit_0904",
+        "cit_1118"
       ],
       "commodities": {
         "rye_sacks": 11,
@@ -11084,7 +11066,8 @@
         "cit_0792",
         "cit_0833",
         "cit_1061",
-        "cit_1400"
+        "cit_1400",
+        "cit_0904"
       ],
       "workplaceFor": [],
       "commodities": {
@@ -12303,7 +12286,8 @@
         "cit_0583",
         "cit_0651",
         "cit_0874",
-        "cit_1162"
+        "cit_1162",
+        "cit_1474"
       ],
       "workplaceFor": [],
       "commodities": {
@@ -12343,7 +12327,8 @@
         "cit_0693",
         "cit_0819",
         "cit_1099",
-        "cit_1439"
+        "cit_1439",
+        "cit_1403"
       ],
       "workplaceFor": [],
       "commodities": {
@@ -12409,7 +12394,10 @@
         "cit_1046",
         "cit_1087",
         "cit_1133",
-        "cit_1323"
+        "cit_1323",
+        "cit_0108",
+        "cit_0738",
+        "cit_0839"
       ],
       "commodities": {
         "rye_sacks": 9,
@@ -13113,7 +13101,8 @@
         "cit_0580",
         "cit_0826",
         "cit_1107",
-        "cit_1234"
+        "cit_1234",
+        "cit_0108"
       ],
       "workplaceFor": [],
       "commodities": {
@@ -13604,7 +13593,8 @@
         "cit_0232",
         "cit_0710",
         "cit_1034",
-        "cit_1451"
+        "cit_1451",
+        "cit_1362"
       ],
       "workplaceFor": [],
       "commodities": {
@@ -14788,7 +14778,8 @@
         "cit_0620",
         "cit_0859",
         "cit_0971",
-        "cit_1401"
+        "cit_1401",
+        "cit_1410"
       ],
       "workplaceFor": [],
       "commodities": {
@@ -15741,7 +15732,9 @@
         "cit_0562",
         "cit_0828",
         "cit_0992",
-        "cit_1025"
+        "cit_1025",
+        "cit_0737",
+        "cit_1362"
       ],
       "commodities": {
         "rye_sacks": 1,
@@ -52498,31 +52491,31 @@
       "id": "cit_0108",
       "name": "Dobiesław Kozioł",
       "gender": "male",
-      "trade": "Master Joiner & Cartwright",
+      "trade": "Carpenter",
       "guildRank": "apprentice",
       "wealthClass": "artisan",
-      "homeParcelId": "p_001_player_workshop",
-      "bedNumber": 1,
-      "workParcelId": "p_001_player_workshop",
+      "homeParcelId": "p_259",
+      "bedNumber": 9,
+      "workParcelId": "p_244",
       "walletGroschen": 47,
       "carriedItem": "Craft Tools of Master Joiner & Cartwright",
       "schedule": [
         {
           "hour": 5,
           "state": "WAKING",
-          "location": "p_001_player_workshop",
+          "location": "p_259",
           "task": "Kindling morning peat hearth and praying"
         },
         {
           "hour": 7,
           "state": "COMMUTING",
-          "location": "p_001_player_workshop",
+          "location": "p_259",
           "task": "Walking through morning mist to workplace"
         },
         {
           "hour": 9,
           "state": "WORKING",
-          "location": "p_001_player_workshop",
+          "location": "p_259",
           "task": "Guild trade / fair business (Master Joiner & Cartwright)"
         },
         {
@@ -52534,7 +52527,7 @@
         {
           "hour": 14,
           "state": "WORKING",
-          "location": "p_001_player_workshop",
+          "location": "p_259",
           "task": "Afternoon transactions & guild apprentice training"
         },
         {
@@ -52546,13 +52539,13 @@
         {
           "hour": 21,
           "state": "RETURNING",
-          "location": "p_001_player_workshop",
+          "location": "p_259",
           "task": "Returning home before gate portcullis drops"
         },
         {
           "hour": 22,
           "state": "SLEEPING",
-          "location": "p_001_player_workshop",
+          "location": "p_259",
           "task": "Sound asleep in straw pallet bed"
         }
       ]
@@ -88597,12 +88590,12 @@
       "id": "cit_0685",
       "name": "Dorota Rzeźnik",
       "gender": "female",
-      "trade": "Master Joiner & Cartwright",
+      "trade": "Carpenter",
       "guildRank": "journeyman",
       "wealthClass": "plebeian",
       "homeParcelId": "p_192",
       "bedNumber": 3,
-      "workParcelId": "p_001_player_workshop",
+      "workParcelId": "p_214",
       "walletGroschen": 147,
       "carriedItem": "Burlap Sack & Whetstone",
       "schedule": [
@@ -88615,13 +88608,13 @@
         {
           "hour": 7,
           "state": "COMMUTING",
-          "location": "p_001_player_workshop",
+          "location": "p_214",
           "task": "Walking through morning mist to workplace"
         },
         {
           "hour": 9,
           "state": "WORKING",
-          "location": "p_001_player_workshop",
+          "location": "p_214",
           "task": "Guild trade / fair business (Master Joiner & Cartwright)"
         },
         {
@@ -88633,7 +88626,7 @@
         {
           "hour": 14,
           "state": "WORKING",
-          "location": "p_001_player_workshop",
+          "location": "p_214",
           "task": "Afternoon transactions & guild apprentice training"
         },
         {
@@ -91849,12 +91842,12 @@
       "id": "cit_0737",
       "name": "Dobiesław Złotnik",
       "gender": "male",
-      "trade": "Master Joiner & Cartwright",
+      "trade": "Carpenter",
       "guildRank": "laborer",
       "wealthClass": "plebeian",
       "homeParcelId": "p_154",
       "bedNumber": 1,
-      "workParcelId": "p_001_player_workshop",
+      "workParcelId": "p_310",
       "walletGroschen": 269,
       "carriedItem": "Burlap Sack & Whetstone",
       "schedule": [
@@ -91867,13 +91860,13 @@
         {
           "hour": 7,
           "state": "COMMUTING",
-          "location": "p_001_player_workshop",
+          "location": "p_310",
           "task": "Walking through morning mist to workplace"
         },
         {
           "hour": 9,
           "state": "WORKING",
-          "location": "p_001_player_workshop",
+          "location": "p_310",
           "task": "Guild trade / fair business (Master Joiner & Cartwright)"
         },
         {
@@ -91885,7 +91878,7 @@
         {
           "hour": 14,
           "state": "WORKING",
-          "location": "p_001_player_workshop",
+          "location": "p_310",
           "task": "Afternoon transactions & guild apprentice training"
         },
         {
@@ -91912,12 +91905,12 @@
       "id": "cit_0738",
       "name": "Świętochna Kmieć",
       "gender": "female",
-      "trade": "Master Joiner & Cartwright",
+      "trade": "Carpenter",
       "guildRank": "journeyman",
       "wealthClass": "plebeian",
       "homeParcelId": "p_133",
       "bedNumber": 2,
-      "workParcelId": "p_001_player_workshop",
+      "workParcelId": "p_244",
       "walletGroschen": 103,
       "carriedItem": "Burlap Sack & Whetstone",
       "schedule": [
@@ -91930,13 +91923,13 @@
         {
           "hour": 7,
           "state": "COMMUTING",
-          "location": "p_001_player_workshop",
+          "location": "p_244",
           "task": "Walking through morning mist to workplace"
         },
         {
           "hour": 9,
           "state": "WORKING",
-          "location": "p_001_player_workshop",
+          "location": "p_244",
           "task": "Guild trade / fair business (Master Joiner & Cartwright)"
         },
         {
@@ -91948,7 +91941,7 @@
         {
           "hour": 14,
           "state": "WORKING",
-          "location": "p_001_player_workshop",
+          "location": "p_244",
           "task": "Afternoon transactions & guild apprentice training"
         },
         {
@@ -98239,12 +98232,12 @@
       "id": "cit_0839",
       "name": "Dorota Rzeźnik",
       "gender": "female",
-      "trade": "Master Joiner & Cartwright",
+      "trade": "Carpenter",
       "guildRank": "journeyman",
       "wealthClass": "plebeian",
       "homeParcelId": "p_020",
       "bedNumber": 1,
-      "workParcelId": "p_001_player_workshop",
+      "workParcelId": "p_244",
       "walletGroschen": 140,
       "carriedItem": "Burlap Sack & Whetstone",
       "schedule": [
@@ -98257,13 +98250,13 @@
         {
           "hour": 7,
           "state": "COMMUTING",
-          "location": "p_001_player_workshop",
+          "location": "p_244",
           "task": "Walking through morning mist to workplace"
         },
         {
           "hour": 9,
           "state": "WORKING",
-          "location": "p_001_player_workshop",
+          "location": "p_244",
           "task": "Guild trade / fair business (Master Joiner & Cartwright)"
         },
         {
@@ -98275,7 +98268,7 @@
         {
           "hour": 14,
           "state": "WORKING",
-          "location": "p_001_player_workshop",
+          "location": "p_244",
           "task": "Afternoon transactions & guild apprentice training"
         },
         {
@@ -102298,31 +102291,31 @@
       "id": "cit_0904",
       "name": "Wawrzyniec Bednarz",
       "gender": "male",
-      "trade": "Master Joiner & Cartwright",
+      "trade": "Carpenter",
       "guildRank": "master",
       "wealthClass": "artisan",
-      "homeParcelId": "p_001_player_workshop",
-      "bedNumber": 2,
-      "workParcelId": "p_001_player_workshop",
+      "homeParcelId": "p_218",
+      "bedNumber": 7,
+      "workParcelId": "p_214",
       "walletGroschen": 285,
       "carriedItem": "Craft Tools of Master Joiner & Cartwright",
       "schedule": [
         {
           "hour": 5,
           "state": "WAKING",
-          "location": "p_001_player_workshop",
+          "location": "p_218",
           "task": "Kindling morning peat hearth and praying"
         },
         {
           "hour": 7,
           "state": "COMMUTING",
-          "location": "p_001_player_workshop",
+          "location": "p_218",
           "task": "Walking through morning mist to workplace"
         },
         {
           "hour": 9,
           "state": "WORKING",
-          "location": "p_001_player_workshop",
+          "location": "p_218",
           "task": "Guild trade / fair business (Master Joiner & Cartwright)"
         },
         {
@@ -102334,7 +102327,7 @@
         {
           "hour": 14,
           "state": "WORKING",
-          "location": "p_001_player_workshop",
+          "location": "p_218",
           "task": "Afternoon transactions & guild apprentice training"
         },
         {
@@ -102346,13 +102339,13 @@
         {
           "hour": 21,
           "state": "RETURNING",
-          "location": "p_001_player_workshop",
+          "location": "p_218",
           "task": "Returning home before gate portcullis drops"
         },
         {
           "hour": 22,
           "state": "SLEEPING",
-          "location": "p_001_player_workshop",
+          "location": "p_218",
           "task": "Sound asleep in straw pallet bed"
         }
       ]
@@ -115696,12 +115689,12 @@
       "id": "cit_1118",
       "name": "Wojciech Ruś",
       "gender": "male",
-      "trade": "Master Joiner & Cartwright",
+      "trade": "Carpenter",
       "guildRank": "laborer",
       "wealthClass": "plebeian",
       "homeParcelId": "p_133",
       "bedNumber": 5,
-      "workParcelId": "p_001_player_workshop",
+      "workParcelId": "p_214",
       "walletGroschen": 133,
       "carriedItem": "Burlap Sack & Whetstone",
       "schedule": [
@@ -115714,13 +115707,13 @@
         {
           "hour": 7,
           "state": "COMMUTING",
-          "location": "p_001_player_workshop",
+          "location": "p_214",
           "task": "Walking through morning mist to workplace"
         },
         {
           "hour": 9,
           "state": "WORKING",
-          "location": "p_001_player_workshop",
+          "location": "p_214",
           "task": "Guild trade / fair business (Master Joiner & Cartwright)"
         },
         {
@@ -115732,7 +115725,7 @@
         {
           "hour": 14,
           "state": "WORKING",
-          "location": "p_001_player_workshop",
+          "location": "p_214",
           "task": "Afternoon transactions & guild apprentice training"
         },
         {
@@ -130960,43 +130953,43 @@
       "id": "cit_1362",
       "name": "Polska z Lublina",
       "gender": "female",
-      "trade": "Master Joiner & Cartwright",
+      "trade": "Carpenter",
       "guildRank": "journeyman",
       "wealthClass": "artisan",
-      "homeParcelId": "p_001_player_workshop",
-      "bedNumber": 3,
-      "workParcelId": "p_001_player_workshop",
+      "homeParcelId": "p_269",
+      "bedNumber": 7,
+      "workParcelId": "p_310",
       "walletGroschen": 181,
       "carriedItem": "Craft Tools of Master Joiner & Cartwright",
       "schedule": [
         {
           "hour": 5,
           "state": "WAKING",
-          "location": "p_001_player_workshop",
+          "location": "p_269",
           "task": "Kindling morning peat hearth and praying"
         },
         {
           "hour": 7,
           "state": "COMMUTING",
-          "location": "p_001_player_workshop",
+          "location": "p_269",
           "task": "Walking through morning mist to workplace"
         },
         {
           "hour": 9,
           "state": "WORKING",
-          "location": "p_001_player_workshop",
+          "location": "p_269",
           "task": "Guild trade / fair business (Master Joiner & Cartwright)"
         },
         {
           "hour": 12,
           "state": "EATING",
-          "location": "p_001_player_workshop",
+          "location": "p_269",
           "task": "Midday bread, roast pork & small beer"
         },
         {
           "hour": 14,
           "state": "WORKING",
-          "location": "p_001_player_workshop",
+          "location": "p_269",
           "task": "Afternoon transactions & guild apprentice training"
         },
         {
@@ -131008,13 +131001,13 @@
         {
           "hour": 21,
           "state": "RETURNING",
-          "location": "p_001_player_workshop",
+          "location": "p_269",
           "task": "Returning home before gate portcullis drops"
         },
         {
           "hour": 22,
           "state": "SLEEPING",
-          "location": "p_001_player_workshop",
+          "location": "p_269",
           "task": "Sound asleep in straw pallet bed"
         }
       ]
@@ -133534,8 +133527,8 @@
       "trade": "Hanseatic Merchant",
       "guildRank": "foreign_merchant",
       "wealthClass": "burgher",
-      "homeParcelId": "p_001_player_workshop",
-      "bedNumber": 4,
+      "homeParcelId": "p_243",
+      "bedNumber": 5,
       "workParcelId": "szmatruz",
       "walletGroschen": 599,
       "carriedItem": "Flemish wool & Baltic amber",
@@ -133543,7 +133536,7 @@
         {
           "hour": 5,
           "state": "WAKING",
-          "location": "p_001_player_workshop",
+          "location": "p_243",
           "task": "Kindling morning peat hearth and praying"
         },
         {
@@ -133579,13 +133572,13 @@
         {
           "hour": 21,
           "state": "RETURNING",
-          "location": "p_001_player_workshop",
+          "location": "p_243",
           "task": "Returning home before gate portcullis drops"
         },
         {
           "hour": 22,
           "state": "SLEEPING",
-          "location": "p_001_player_workshop",
+          "location": "p_243",
           "task": "Sound asleep in straw pallet bed"
         }
       ]
@@ -133975,8 +133968,8 @@
       "trade": "Ruthenian Fur Merchant",
       "guildRank": "foreign_merchant",
       "wealthClass": "burgher",
-      "homeParcelId": "p_001_player_workshop",
-      "bedNumber": 5,
+      "homeParcelId": "p_292",
+      "bedNumber": 7,
       "workParcelId": "szmatruz",
       "walletGroschen": 1491,
       "carriedItem": "Sable furs & dark wax",
@@ -133984,7 +133977,7 @@
         {
           "hour": 5,
           "state": "WAKING",
-          "location": "p_001_player_workshop",
+          "location": "p_292",
           "task": "Kindling morning peat hearth and praying"
         },
         {
@@ -134002,7 +133995,7 @@
         {
           "hour": 12,
           "state": "EATING",
-          "location": "p_001_player_workshop",
+          "location": "p_292",
           "task": "Midday bread, roast pork & small beer"
         },
         {
@@ -134020,13 +134013,13 @@
         {
           "hour": 21,
           "state": "RETURNING",
-          "location": "p_001_player_workshop",
+          "location": "p_292",
           "task": "Returning home before gate portcullis drops"
         },
         {
           "hour": 22,
           "state": "SLEEPING",
-          "location": "p_001_player_workshop",
+          "location": "p_292",
           "task": "Sound asleep in straw pallet bed"
         }
       ]
@@ -138007,8 +138000,8 @@
       "trade": "Royal Factor",
       "guildRank": "foreign_merchant",
       "wealthClass": "patrician",
-      "homeParcelId": "p_001_player_workshop",
-      "bedNumber": 6,
+      "homeParcelId": "p_242",
+      "bedNumber": 8,
       "workParcelId": "szmatruz",
       "walletGroschen": 703,
       "carriedItem": "Silver groschen & parchment books",
@@ -138016,7 +138009,7 @@
         {
           "hour": 5,
           "state": "WAKING",
-          "location": "p_001_player_workshop",
+          "location": "p_242",
           "task": "Kindling morning peat hearth and praying"
         },
         {
@@ -138052,13 +138045,13 @@
         {
           "hour": 21,
           "state": "RETURNING",
-          "location": "p_001_player_workshop",
+          "location": "p_242",
           "task": "Returning home before gate portcullis drops"
         },
         {
           "hour": 22,
           "state": "SLEEPING",
-          "location": "p_001_player_workshop",
+          "location": "p_242",
           "task": "Sound asleep in straw pallet bed"
         }
       ]
