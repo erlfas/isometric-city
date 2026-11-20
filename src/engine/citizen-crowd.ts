@@ -770,6 +770,8 @@ export class CitizenCrowd {
         headPitch *= 0.5;
         lean = 0.06;
         rise = -arch.pivots[4][0] * look.height;
+        // the horse's pitch (the canter's rocking): the whole rider tips with the saddle
+        pitch = c.ridePitch ?? 0;
       }
       _e.set(pitch, m.yaw, pose ? 0 : s * 0.03, 'YXZ');
       _q.setFromEuler(_e);

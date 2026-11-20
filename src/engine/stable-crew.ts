@@ -28,6 +28,11 @@ import type { Wagon } from './wagon';
  * Whatever is left when the grooms go home stays where it is till morning.
  * A clock jump puts every horse in its place for the hour (horses.ts) and drops every job.
  *
+ * The game's requests (src/game/riding.ts, the horse lent to Jan): `saddle` (fetch it, tie it
+ * at a post, SADDLE_S s of the harness loop) and `fetchHome` (walk out to it where it was
+ * left, tied, and lead it home), done by any groom, called from home off shift if need be;
+ * a dropped one is asked again. `reserved` horses are left out of the crew's own jobs.
+ *
  * Debug: __lublin.stable.stats() (jobs, per-horse holder and place).
  */
 
@@ -60,13 +65,22 @@ const SHOE_EVERY = 2.5;        // h between horses shod
 const TRAVEL = 2.2;            // the citizens' shown speed-up (simulation TRAVEL_SCALE)
 const GIVE_UP = 240;           // real s: a job not done by then is dropped (a groom stuck)
 
-type JobKind = 'out' | 'in' | 'team' | 'home' | 'shoe' | 'unshoe';
+type JobKind = 'out' | 'in' | 'team' | 'home' | 'shoe' | 'unshoe' | 'saddle';
 interface Place { x: number; z: number; yaw?: number }
+/** Asked for by the game (src/game/riding.ts): saddle a horse at a post, or fetch one home.
+ *  Started when the horse is free and some groom can go (on shift or not); re-asked if dropped. */
+interface Request { kind: 'saddle' | 'home'; h: Horse; at: Place | null; done: () => void }
+/** Real seconds the groom spends saddling at the post. */
+const SADDLE_S = 6;
 interface Job {
   kind: JobKind;
   horses: Horse[];
   groom: number;
-  stage: 'fetch' | 'gather' | 'lead' | 'settle';
+  stage: 'fetch' | 'gather' | 'lead' | 'settle' | 'harness';
+  /** The game's request this job does (its `done` when finished). */
+  req: Request | null;
+  /** Real seconds before the job is given up. */
+  giveUp: number;
   pick: Place;
   to: Place;
   /** Real seconds in this stage / in the job. */
@@ -101,7 +115,11 @@ export class StableCrew {
   private thinkT = 0;
   private gx: number[] = [];
   private gz: number[] = [];
-  private stat = { led: 0, dropped: 0, shod: 0 };
+  private stat = { led: 0, dropped: 0, shod: 0, saddled: 0, fetched: 0 };
+  /** The game's requests waiting for a free groom. */
+  private requests: Request[] = [];
+  /** Horses the game has (lent to the rider): no job of the crew's own takes them. */
+  readonly reserved = new Set<Horse>();
   enabled = true;
 
   constructor(sim: SimulationEngine, buildings: BuildingIndex, horses: Horses, wagon: Wagon) {
@@ -177,9 +195,50 @@ export class StableCrew {
     }
   }
 
+  // ---------------------------------------------------------------- the game's requests (riding.ts)
+
+  /** A groom fetches h (from its stall, the paddock or where it stands tied), leads it to `at`,
+   *  ties it there and saddles it (SADDLE_S s of the harness loop); then `done` (h is still tied:
+   *  the caller takes it). Any groom goes, on shift or not. */
+  saddle(h: Horse, at: Place, done: () => void): void {
+    this.cancel(h);
+    this.requests.push({ kind: 'saddle', h, at, done });
+  }
+
+  /** A groom walks out to h (tied where it stands: Horses.tie) and leads it home: the paddock
+   *  by day, its stall at night; then `done`. */
+  fetchHome(h: Horse, done: () => void): void {
+    this.cancel(h);
+    this.requests.push({ kind: 'home', h, at: null, done });
+  }
+
+  /** Drop any request or job for h (a horse on the rope is tied where it stands). */
+  cancel(h: Horse): void {
+    this.requests = this.requests.filter((r) => r.h !== h);
+    for (const j of [...this.jobs]) if (j.horses.includes(h)) { j.req = null; this.drop(j, false); }
+  }
+
+  /** A request or a job for h under way. */
+  busyWith(h: Horse): 'saddle' | 'home' | null {
+    const j = this.jobs.find((x) => x.horses.includes(h));
+    if (j) return j.kind === 'saddle' ? 'saddle' : j.req ? 'home' : null;
+    return this.requests.find((r) => r.h === h)?.kind ?? null;
+  }
+
   /** Start the most pressing job a free groom can do. */
   private plan(hour: number): void {
     const busy = new Set<Horse>(this.jobs.flatMap((j) => j.horses));
+    // the game's requests first
+    for (const r of [...this.requests]) {
+      // home already (a clock jump put every horse in its place)
+      if (r.kind === 'home' && !r.h.held) { this.requests.splice(this.requests.indexOf(r), 1); r.done(); continue; }
+      if (busy.has(r.h) || r.h.holder === 'wagon') continue;
+      if (this.start(r.kind, [r.h], hour, r.at ? [r.at] : [], r)) {
+        this.requests.splice(this.requests.indexOf(r), 1);
+        busy.add(r.h);
+      }
+    }
+    for (const h of this.reserved) busy.add(h);
     const free = (h: Horse) => !busy.has(h);
     const H = this.horses.horses;
     const byName = (n: string) => H.find((h) => h.name === n);
@@ -226,22 +285,25 @@ export class StableCrew {
     return list.slice(0, 2);
   }
 
-  /** A free groom on shift, nearest to (x, z); -1 if none. */
-  private groomFor(x: number, z: number): number {
+  /** A free groom on shift, nearest to (x, z); -1 if none. `anyShift` (the game's requests):
+   *  one off shift too (called from home), if none is working. */
+  private groomFor(x: number, z: number, anyShift = false): number {
     const taken = new Set(this.jobs.map((j) => j.groom));
     let best = -1, bd = Infinity;
     this.sim.citizens.forEach((c, i) => {
-      if (!LEADERS.includes(c.trade) || taken.has(i) || c.state !== 'WORKING') return;
+      if (!LEADERS.includes(c.trade) || taken.has(i) || this.sim.isSummoned(i)) return;
+      const working = c.state === 'WORKING';
+      if (!working && !anyShift) return;
       const ph = this.sim.phaseOf(i);
-      if (ph !== 'SPOT' && ph !== 'IDLE' && ph !== 'WALK' && ph !== 'INSIDE') return;
+      if (ph !== 'SPOT' && ph !== 'IDLE' && ph !== 'WALK' && ph !== 'INSIDE' && ph !== 'ROUTE') return;
       const [cx, cz] = this.sim.posOf(i);
-      const d = hyp(cx - x, cz - z);
+      const d = hyp(cx - x, cz - z) + (working ? 0 : 1000);
       if (d < bd) { bd = d; best = i; }
     });
     return best;
   }
 
-  private start(kind: JobKind, horses: Horse[], hour: number, ends: Place[] = []): boolean {
+  private start(kind: JobKind, horses: Horse[], hour: number, ends: Place[] = [], req: Request | null = null): boolean {
     const gateIn = this.horses.gate(3.5)!;
     const h0 = horses[0];
     // where he fetches them
@@ -255,7 +317,7 @@ export class StableCrew {
     // where they go
     let to: Place;
     const night = !inWin(hour, OUT_FROM, IN_FROM);
-    if (kind === 'team') to = this.besideAll(ends);
+    if (kind === 'team' || kind === 'saddle') to = this.besideAll(ends);
     else if (kind === 'shoe' && this.tie) {
       ends = [{ x: this.tie.ax, z: this.tie.az, yaw: this.tie.yaw }];
       to = this.besideAll(ends);
@@ -264,10 +326,14 @@ export class StableCrew {
       to = { x: d.ax, z: d.az };
     } else to = { x: gateIn.x, z: gateIn.z };
 
-    const g = this.groomFor(pick.x, pick.z);
+    const g = this.groomFor(pick.x, pick.z, !!req);
     if (g < 0) return false;
     if (!this.sim.summon(g, pick.x, pick.z, this.sim.simClock + 1, this.task(kind, horses), 'LEADING')) return false;
-    const job: Job = { kind, horses, groom: g, stage: 'fetch', pick, to, t: 0, age: 0, door, ends };
+    // far out (a horse left by the quarry): the walk there and back takes longer
+    const [gx0, gz0] = this.sim.posOf(g);
+    const far = hyp(gx0 - pick.x, gz0 - pick.z) + hyp(pick.x - to.x, pick.z - to.z);
+    const job: Job = { kind, horses, groom: g, stage: 'fetch', pick, to, t: 0, age: 0, door, ends, req,
+      giveUp: GIVE_UP + far / 1.2 };
     this.jobs.push(job);
     // the paddock's horses come to the gate when he calls
     if (!h0.inStall && !h0.held) horses.forEach((h, k) => this.horses.call(h, gateIn.x + (k - 0.5) * 2.2, gateIn.z));
@@ -282,6 +348,7 @@ export class StableCrew {
       case 'team': return `Bringing ${names} to the wagon`;
       case 'home': return `Leading ${names} back from the wagon`;
       case 'shoe': return `Leading ${names} to the farrier`;
+      case 'saddle': return `Saddling ${names} for the scribe`;
       default: return `Fetching ${names} from the farrier`;
     }
   }
@@ -311,7 +378,7 @@ export class StableCrew {
     j.t += dt; j.age += dt;
     const g = j.groom, sim = this.sim;
     // the wagon took a horse, the groom was taken away (carried), or it is taking too long
-    if (j.horses.some((h) => h.holder === 'wagon') || sim.isCarried(g) || j.age > GIVE_UP) {
+    if (j.horses.some((h) => h.holder === 'wagon') || sim.isCarried(g) || j.age > j.giveUp) {
       this.drop(j, true);
       return;
     }
@@ -372,6 +439,20 @@ export class StableCrew {
         });
         if (j.kind === 'team') j.horses.forEach((h) => this.atPole.add(h));
         else if (j.kind === 'shoe') this.startShoe(j.horses[0]);
+        else if (j.kind === 'saddle') { j.stage = 'harness'; j.t = 0; return; }
+        this.finish(j);
+        break;
+      }
+      case 'harness': {
+        // at the horse's near side, buckling the saddle on
+        const h = j.horses[0];
+        c.faceYaw = Math.atan2(h.x - gx, h.z - gz);
+        c.activityAnim = 'harness';
+        if (j.t < SADDLE_S) return;
+        c.activityAnim = undefined;
+        c.faceYaw = undefined;
+        h.tack |= 1; // the saddle (TACK.saddle); still tied: the caller takes it
+        this.stat.saddled++;
         this.finish(j);
         break;
       }
@@ -380,7 +461,7 @@ export class StableCrew {
 
   private takeAll(j: Job): void {
     for (const h of j.horses) {
-      if (j.kind === 'unshoe' && this.shod?.h === h) this.endShoe();
+      if (this.shod?.h === h) this.endShoe();
       this.horses.take(h);
     }
     this.atPole.forEach((h) => { if (j.horses.includes(h)) this.atPole.delete(h); });
@@ -446,6 +527,7 @@ export class StableCrew {
         break;
       case 'team':
       case 'shoe':
+      case 'saddle':
         j.stage = 'settle'; j.t = 0;
         return;
     }
@@ -470,18 +552,29 @@ export class StableCrew {
   private finish(j: Job): void {
     this.sim.unsummon(j.groom);
     this.jobs.splice(this.jobs.indexOf(j), 1);
+    if (j.req) {
+      if (j.req.kind === 'home') this.stat.fetched++;
+      j.req.done();
+    }
   }
 
-  /** Give a job up: the groom back to his day; horses on the rope are tied where they stand. */
+  /** Give a job up: the groom back to his day; horses on the rope are tied where they stand.
+   *  The game's request is asked again (another groom, or the same one later). */
   private drop(j: Job, count: boolean): void {
     for (const h of j.horses) if (h.holder === 'lead') this.horses.tie(h);
+    const c = this.sim.citizens[j.groom];
+    if (j.stage === 'harness') { c.activityAnim = undefined; c.faceYaw = undefined; }
     this.sim.unsummon(j.groom);
     this.jobs.splice(this.jobs.indexOf(j), 1);
+    if (j.req) this.requests.push(j.req);
     if (count) this.stat.dropped++;
   }
 
   private dropAll(): void {
-    for (const j of [...this.jobs]) this.sim.unsummon(j.groom);
+    for (const j of [...this.jobs]) {
+      this.sim.unsummon(j.groom);
+      if (j.req) this.requests.push(j.req);
+    }
     this.jobs = [];
     this.atPole.clear();
     if (this.tie) this.tie.taken = 0;
@@ -493,6 +586,7 @@ export class StableCrew {
       managed: this.horses.managed, jobs: this.jobs.map((j) => ({ kind: j.kind, stage: j.stage, groom: j.groom,
         horses: j.horses.map((h) => h.name), age: Math.round(j.age) })),
       ...this.stat, atPole: [...this.atPole].map((h) => h.name), shod: this.shod?.h.name ?? null,
+      requests: this.requests.map((r) => `${r.kind}:${r.h.name}`), reserved: [...this.reserved].map((h) => h.name),
       horses: this.horses.horses.map((h) => `${h.name}:${h.holder ?? (h.inStall ? 'stall' : 'paddock')}`).join(' '),
     };
   }

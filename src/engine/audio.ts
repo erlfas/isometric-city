@@ -384,18 +384,20 @@ export class Soundscape {
     else R.raptorCall(ctx, this.spot(r.gain * 0.14, r.pan, 0.5), at, 0.5, kind === 'kite');
   }
   /** One hoof setting down (horses.ts onHoof): earth (the stable's road and yard). Rate-limited:
-   *  a herd cantering across the paddock is a drumming, not a hundred overlapping clops. */
-  public hoof(x: number, z: number, vel: number): void {
+   *  a herd cantering across the paddock is a drumming, not a hundred overlapping clops. The
+   *  horse Jan rides (`own`, src/game/riding.ts) is never cut by the limit, and a little louder:
+   *  its walk, trot and canter are heard under him whatever the herd does. */
+  public hoof(x: number, z: number, vel: number, own = false): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime;
     this.hoofTokens = Math.min(6, this.hoofTokens + (t - this.hoofT) * 16);
     this.hoofT = t;
-    if (this.hoofTokens < 1) return;
+    if (this.hoofTokens < 1 && !own) return;
     const r = this.reach(x, z, 6);
     if (!r) return;
-    this.hoofTokens--;
-    R.hoof(ctx, this.spot(r.gain * 0.5, r.pan, 0.15), t + 0.01 + Math.random() * 0.02, this.noise, false, vel);
+    if (!own) this.hoofTokens--;
+    R.hoof(ctx, this.spot(r.gain * (own ? 0.6 : 0.5), r.pan, 0.15), t + 0.01 + Math.random() * 0.02, this.noise, false, vel);
   }
   private hoofTokens = 6;
   private hoofT = 0;

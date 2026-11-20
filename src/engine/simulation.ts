@@ -17,9 +17,11 @@ import { freePoint, roomAt, roomCentre, routeInside } from './interiors';
  *   TALK      stopped to chat, facing the other (gossip loop), then back to the route
  *   SERVE     in a service line, or at the window / well being served
  *   CARRIED   on the stable's wagon (wagon.ts: carry / setCarried / release): the postilion
- *             astride a horse, travellers inside (hidden); out of the schedule meanwhile
+ *             astride a horse, travellers inside (hidden); out of the schedule meanwhile;
+ *             also Jan in the saddle (src/game/riding.ts), when driveTo / steerControlled /
+ *             stopControlled leave him alone
  * The wagon is also an obstacle (vehicles: a capsule walkers avoid by time to collision) and
- * asks people standing in its way to step aside (vehicleSweep).
+ * asks people standing in its way to step aside (vehicleSweep); so is Jan's horse (riders).
  *
  * Movement runs at a fixed STEP (20 Hz) on its own seeded RNG, so a run is reproducible for
  * a given start time; positions handed to the renderer are interpolated between steps.
@@ -275,6 +277,11 @@ export class SimulationEngine {
   public plan: CityPlan;
   /** Moving vehicles, set by their owner each frame (wagon.ts). */
   public vehicles: Vehicle[] = [];
+  /** The player's horse (src/game/riding.ts), ridden or standing: avoided like a vehicle. */
+  public riders: Vehicle[] = [];
+  /** Metres around the camera's ground rectangle simulated in full (setView); riding.ts widens
+   *  it while Jan rides, so walkers ahead of a cantering horse steer in time. */
+  public viewMargin = VIEW_MARGIN;
   /** Who may take a work spot or a work slot in building b (stable-crew.ts: the stable's
    *  loops are its crew's, a stall's slot only while its horse stands in it). Unset: anyone. */
   public workFits: ((c: Citizen, b: Building, s: Spot | Slot) => boolean) | null = null;
@@ -527,7 +534,8 @@ export class SimulationEngine {
   public driveTo(id: string, t: DriveTarget): boolean {
     const i = this.indexOf(id);
     const ag = this.agents[i];
-    if (!ag || !ag.c.controlled) return false;
+    // carried (riding, src/game/riding.ts): the horse goes, not his feet
+    if (!ag || !ag.c.controlled || ag.phase === Phase.CARRIED) return false;
     let d: Dest;
     const b = t.building;
     if (b && b.doors.length) {
@@ -593,7 +601,7 @@ export class SimulationEngine {
   public restInBed(id: string): boolean {
     const i = this.indexOf(id);
     const ag = this.agents[i];
-    if (!ag || !ag.c.controlled) return false;
+    if (!ag || !ag.c.controlled || ag.phase === Phase.CARRIED) return false;
     const home = this.buildings.byParcel.get(ag.c.homeParcelId);
     if (!home?.interior) return false;
     if (ag.phase === Phase.INSIDE && ag.inB === home && !ag.inExit) {
@@ -642,7 +650,7 @@ export class SimulationEngine {
   public steerControlled(id: string, dx: number, dz: number): void {
     const i = this.indexOf(id);
     const ag = this.agents[i];
-    if (!ag || !ag.c.controlled) return;
+    if (!ag || !ag.c.controlled || ag.phase === Phase.CARRIED) return;
     const m = Math.hypot(dx, dz);
     if (m < 0.01) {
       if (!ag.manual) return;
@@ -684,7 +692,7 @@ export class SimulationEngine {
   public stopControlled(id: string): void {
     const i = this.indexOf(id);
     const ag = this.agents[i];
-    if (!ag || !ag.c.controlled) return;
+    if (!ag || !ag.c.controlled || ag.phase === Phase.CARRIED) return;
     ag.manual = false;
     ag.wx = 0; ag.wz = 0;
     ag.pending = null;
@@ -699,7 +707,7 @@ export class SimulationEngine {
   public placeControlled(id: string, x: number, z: number): boolean {
     const i = this.indexOf(id);
     const ag = this.agents[i];
-    if (!ag || !ag.c.controlled || ag.phase === Phase.INSIDE || ag.phase === Phase.SCRIPT) return false;
+    if (!ag || !ag.c.controlled || ag.phase === Phase.INSIDE || ag.phase === Phase.SCRIPT || ag.phase === Phase.CARRIED) return false;
     const cell = this.nav.nearestFree(x, z, 4);
     if (cell < 0) return false;
     this.px[i] = this.ox[i] = this.nav.cx(cell);
@@ -1673,8 +1681,9 @@ export class SimulationEngine {
    * VIEW_MARGIN glide along their routes instead of steering around people and walls.
    */
   public setView(x0: number, z0: number, x1: number, z1: number): void {
-    this.vx0 = x0 - VIEW_MARGIN; this.vz0 = z0 - VIEW_MARGIN;
-    this.vx1 = x1 + VIEW_MARGIN; this.vz1 = z1 + VIEW_MARGIN;
+    const m = this.viewMargin;
+    this.vx0 = x0 - m; this.vz0 = z0 - m;
+    this.vx1 = x1 + m; this.vz1 = z1 + m;
   }
 
   private offView(i: number): boolean {
@@ -1781,7 +1790,8 @@ export class SimulationEngine {
     }
     // Vehicles: the same time-to-collision law against the capsule's nearest point (a larger
     // body, so a wider berth), and a firm push out of it.
-    for (const v of this.vehicles) {
+    for (let vi = 0, nv = this.vehicles.length + this.riders.length; vi < nv; vi++) {
+      const v = vi < this.vehicles.length ? this.vehicles[vi] : this.riders[vi - this.vehicles.length];
       const ex = v.bx - v.ax, ez = v.bz - v.az, l2 = ex * ex + ez * ez;
       let t = l2 > 0 ? ((x - v.ax) * ex + (z - v.az) * ez) / l2 : 0;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -2347,6 +2357,22 @@ export class SimulationEngine {
       }
     }
     return n;
+  }
+
+  /** Everyone outdoors (not inside, not carried) within r m of (x, z), by index, into `out`
+   *  (the last step's neighbour grid): riding.ts steers the horse round them. */
+  public peopleAround(x: number, z: number, r: number, out: number[]): number[] {
+    out.length = 0;
+    const g0x = Math.floor((x - r - this.nav.minX) / NB), g1x = Math.floor((x + r - this.nav.minX) / NB);
+    const g0z = Math.floor((z - r - this.nav.minZ) / NB), g1z = Math.floor((z + r - this.nav.minZ) / NB);
+    for (let gz = Math.max(0, g0z); gz <= Math.min(this.nbH - 1, g1z); gz++) {
+      for (let gx = Math.max(0, g0x); gx <= Math.min(this.nbW - 1, g1x); gx++) {
+        for (let j = this.nbHead[gz * this.nbW + gx]; j >= 0; j = this.nbNext[j]) {
+          if (Math.hypot(this.px[j] - x, this.pz[j] - z) <= r) out.push(j);
+        }
+      }
+    }
+    return out;
   }
 
   /** Out of a vehicle's corridor: sideways to half + 0.7 m from its line, own side first. */

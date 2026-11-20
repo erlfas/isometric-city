@@ -34,7 +34,7 @@ import { BlobShadows, commitRig, makeRigMesh, writeCoat, writePose, type RigDef,
  * quickened by its square root): 'wagon' in harness (hitch / unhitch, wagon.ts), 'lead' on a
  * groom's rope (take), 'tied' standing (tie: at the pole before a run and after it, at the
  * farrier's post). turnOut() lets one loose in the paddock, stable() puts one in its stall,
- * call() brings a loose one to the gate.
+ * call() brings a loose one to the gate; 'rider' lent to Jan (ride(), src/game/riding.ts).
  *
  * Debug: __lublin.horses (.stats(), .lineup), hash `horses=lineup[,walk|trot|canter|graze|
  * drink|eat|doze|stand[,zoom]]` (six horses side by side off the paddock gate, every tack),
@@ -120,7 +120,7 @@ const VIEW_MARGIN = 10;
 
 // ------------------------------------------------------------------ state
 
-type Act = 'stand' | 'doze' | 'graze' | 'drink' | 'eat';
+export type Act = 'stand' | 'doze' | 'graze' | 'drink' | 'eat';
 
 export interface Horse {
   name: string; kind: Kind; coat: THREE.Color; pts: THREE.Color;
@@ -140,7 +140,9 @@ export interface Horse {
   /** Out of its own day: in harness (the wagon, wagon.ts), on a groom's lead, or tied up
    *  (stable-crew.ts); placed by drive() every frame while held, its own day paused. */
   held: boolean;
-  holder: 'wagon' | 'lead' | 'tied' | null;
+  /** 'rider': lent to Jan (src/game/riding.ts), ridden or left standing saddled; no crew job
+   *  takes it until riding.ts ties it up for a groom to fetch. */
+  holder: 'wagon' | 'lead' | 'tied' | 'rider' | null;
   /** Legs in their stance (bit k = leg k), for footfalls. */
   stance: number;
   /** Shown speed-up of its travel (the wagon goes at TRAVEL_SCALE like the citizens): the gait
@@ -201,8 +203,8 @@ export class Horses {
   managed = false;
   /** Clock jumps seen (every horse re-placed for the hour; the crew drops its jobs). */
   jumps = 0;
-  /** A hoof setting down (horses in view, moving): where, and how hard (audio.hoof). */
-  onHoof: ((x: number, z: number, vel: number) => void) | null = null;
+  /** A hoof setting down (horses in view, moving): where, how hard, and whose (audio.hoof). */
+  onHoof: ((x: number, z: number, vel: number, h: Horse) => void) | null = null;
 
   private rnd = mulberry32(1392 * 11);
   private draws = new Map<Kind, Draw>();
@@ -490,7 +492,7 @@ export class Horses {
       if (inStance > 0.5) { drop += LEG_LEN * (1 - Math.cos(up)); stanceN++; }
       // footfall: this leg's hoof just set down
       const bit = 1 << k, down = inStance > 0.5;
-      if (down && !(h.stance & bit) && moving > 0.3 && this.onHoof && !h.fixed) this.onHoof(h.x, h.z, 0.4 + 0.35 * w[1] + 0.55 * w[2]);
+      if (down && !(h.stance & bit) && moving > 0.3 && this.onHoof && !h.fixed) this.onHoof(h.x, h.z, 0.4 + 0.35 * w[1] + 0.55 * w[2], h);
       h.stance = down ? h.stance | bit : h.stance & ~bit;
     }
     const bodyDrop = stanceN ? drop / stanceN : 0;
@@ -633,15 +635,33 @@ export class Horses {
 
   // ---------------------------------------------------------------- the grooms (stable-crew.ts)
 
-  /** On a groom's lead (halter and rope): out of its stall or the paddock, placed by drive(). */
+  /** On a groom's lead (halter and rope): out of its stall or the paddock, placed by drive().
+   *  A saddled horse keeps its saddle until it is put away. */
   take(h: Horse): void {
-    this.hold(h, 'lead', TACK_LED);
+    this.hold(h, 'lead', TACK_LED | (h.tack & TACK.saddle));
     h.inStall = false;
   }
 
+  /** Lent to the rider (src/game/riding.ts): saddled and bridled, placed by drive() every frame,
+   *  `act` while it stands (grazing ground-tied, standing at a post). */
+  ride(h: Horse, act: Act = 'stand'): void {
+    this.hold(h, 'rider', TACK_RIDING);
+    h.inStall = false;
+    h.act = act;
+  }
+
+  /** Back to its own day at once (riding.ts restoring a save): its stall at night, else the paddock. */
+  putAway(h: Horse, hour: number): void {
+    this.letGo(h);
+    this.place(h, !inWin(hour, PADDOCK_DAY));
+  }
+
+  /** What a held horse does while it stands (riding.ts: cropping the grass, dozing at a post). */
+  setAct(h: Horse, act: Act): void { h.act = act; }
+
   /** Tied up where it stands (before the wagon, at the farrier's post): halter only, standing. */
   tie(h: Horse): void {
-    this.hold(h, 'tied', TACK.halter);
+    this.hold(h, 'tied', TACK.halter | (h.tack & TACK.saddle));
     h.v = 0; h.travel = 1;
     h.act = this.rnd() < 0.5 ? 'stand' : 'doze';
   }

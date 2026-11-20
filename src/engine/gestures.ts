@@ -112,6 +112,22 @@ export const GESTURES: Record<string, Gesture> = {
       p.headYaw = mix(p.headYaw, 0, w);
     },
   },
+  // Getting up on a horse (src/game/riding.ts; played forwards to mount, backwards to get
+  // down): both hands up to the pommel and the mane, the left foot raised into the stirrup,
+  // leaning in to the horse's side; the swing over is the rider's own move to the saddle.
+  mount: {
+    dur: 1.2,
+    pose(t, p, w) {
+      const k = envelope(t, 1.2, 0.25);
+      p.armL = mix(p.armL, -1.6 * k, w);
+      p.armR = mix(p.armR, -1.4 * k, w);
+      p.legL = mix(p.legL, -0.9 * k, w);
+      p.legR = mix(p.legR, 0.1 * k, w);
+      p.lean = mix(p.lean, 0.15 * k, w);
+      p.headPitch = mix(p.headPitch, -0.15 * k, w);
+      p.headYaw = mix(p.headYaw, 0, w);
+    },
+  },
 };
 
 /** The gesture's pose over p for a citizen standing still (citizen-crowd.ts). */

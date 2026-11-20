@@ -204,6 +204,10 @@ export class ThreeIsometricRenderer {
    *  conversation framing, src/game/conversation.ts, sets it every frame): look-at point on
    *  the ground and zoom. Null = normal. */
   public cameraOverride: { x: number; z: number; zoom: number } | null = null;
+  /** Riding (src/game/riding.ts, eased there): the view zoomed out by this factor and pulled
+   *  this far ahead of the focus (world x, z). 1 and 0 on foot. */
+  public rideZoom = 1;
+  public rideLead = { x: 0, z: 0 };
   private free = false;
   private panOffset = new THREE.Vector3();
   private panHold = 0;
@@ -1386,6 +1390,7 @@ totalEmissiveRadiance += vec3(${g.r.toFixed(3)}, ${g.g.toFixed(3)}, ${g.b.toFixe
       if (this.panHold <= 0) this.panOffset.set(0, 0, 0);
       this.targetPos.x = (f.currentX ?? this.targetPos.x) + this.panOffset.x;
       this.targetPos.z = (f.currentZ ?? this.targetPos.z) + this.panOffset.z;
+      if (f === this.focusCitizen) { this.targetPos.x += this.rideLead.x; this.targetPos.z += this.rideLead.z; }
     }
 
     // Smooth camera center lerping
@@ -1398,7 +1403,7 @@ totalEmissiveRadiance += vec3(${g.r.toFixed(3)}, ${g.g.toFixed(3)}, ${g.b.toFixe
       this.zoom = o.zoom;
     } else {
       this.currentPos.lerp(this.targetPos, Math.min(1.0, dt * 8.0));
-      this.zoom += (this.targetZoom - this.zoom) * Math.min(1.0, dt * 10.0);
+      this.zoom += (this.targetZoom * this.rideZoom - this.zoom) * Math.min(1.0, dt * 10.0);
     }
 
     // Smooth rotation angle lerping

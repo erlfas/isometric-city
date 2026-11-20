@@ -106,6 +106,8 @@ export interface Citizen {
   /** Lying in a bed (feet at the position, head away from faceYaw) or sitting; riding (hips at
    *  y, astride a horse: the stable's postilion); unset = standing. */
   pose?: 'lie' | 'sit' | 'ride';
+  /** Riding: the horse's pitch (rad, as Horse.pitch), so the rider tips with the canter. */
+  ridePitch?: number;
   /** Carrying home: loaves in the crook of the left arm, or a full bucket in the right hand. */
   carrying?: 'bread' | 'water';
   /** Driven by the player (src/game/player.ts), not by life.ts: SimulationEngine.driveTo / steerControlled. */
