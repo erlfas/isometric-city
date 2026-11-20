@@ -48,7 +48,6 @@ export class ItemViews {
 
   /** Icons drawn so far (checks). */
   get iconCount(): number { return this.icons.size; }
-  get created(): boolean { return !!this.renderer; }
 
   private gl(): THREE.WebGLRenderer {
     if (!this.renderer) {

@@ -5,6 +5,8 @@ import { readingMs, type Lines } from './lines';
 
 /** A remark stays for its reading time, a little shorter than a dialogue line's. */
 const READ_SCALE = 0.85;
+/** Remarks kept in `history` (checks). */
+const HISTORY = 200;
 
 /**
  * Jan's remarks: what he says on picking something up, looking at something, using a thing on
@@ -16,7 +18,7 @@ const READ_SCALE = 0.85;
  */
 export class Remarks {
   readonly el: HTMLDivElement;
-  /** Every remark shown, in order (checks). */
+  /** The remarks shown, in order (checks; the last HISTORY). */
   readonly history: string[] = [];
   /** The satchel open: it shows the remark (true) instead of the bubble. Null text: none. */
   sink: ((text: string | null) => boolean) | null = null;
@@ -24,6 +26,11 @@ export class Remarks {
   private current: string | null = null;
   private left = 0;
   private token = 0;
+  /** audio.voiceSerial of the remark's voice playing (-1: none). */
+  private voice = -1;
+  private w = 0;
+  private h = 0;
+  private p = { x: 0, y: 0 };
   private jan: Citizen;
   private lines: Lines;
   private audio: Soundscape;
@@ -48,15 +55,12 @@ export class Remarks {
   get now(): string | null { return this.current; }
   get busy(): boolean { return !!this.current || this.queue.length > 0; }
 
-  /** On to the next remark (a click on the bubble). */
-  skip(): void {
-    if (this.current) this.next();
-  }
-
-  /** Stop talking (Jan walks off, a conversation opens). */
+  /** Stop talking (Jan walks off, a conversation opens). Only his own remark's voice is
+   *  stopped: a conversation's first line may be playing already. */
   clear(): void {
     this.queue.length = 0;
-    if (this.current) this.audio.stopVoice();
+    if (this.current && this.voice >= 0) this.audio.stopVoice(this.voice);
+    this.voice = -1;
     this.current = null;
     this.token++;
     this.show(null);
@@ -64,11 +68,14 @@ export class Remarks {
 
   private next(): void {
     const id = this.queue.shift() ?? null;
+    if (this.voice >= 0) this.audio.stopVoice(this.voice);
+    this.voice = -1;
     this.current = id;
     this.token++;
     if (!id) { this.show(null); return; }
     const line = this.lines.get(id);
     this.history.push(id);
+    if (this.history.length > HISTORY) this.history.splice(0, this.history.length - HISTORY);
     this.show(line.text);
     this.left = (readingMs(line.text) * READ_SCALE) / 1000;
     const voice = this.lines.voiceFor(line, this.jan.gender);
@@ -78,7 +85,10 @@ export class Remarks {
         playing: () => { if (token === this.token) this.left = voice.durationMs / 1000 + 0.6; },
         ended: () => { if (token === this.token) this.left = Math.min(this.left, 0.3); },
       });
-      if (ok) this.left = Math.max(this.left, voice.durationMs / 1000 + 0.6);
+      if (ok) {
+        this.voice = this.audio.voiceSerial;
+        this.left = Math.max(this.left, voice.durationMs / 1000 + 0.6);
+      }
     }
   }
 
@@ -88,7 +98,9 @@ export class Remarks {
     this.el.textContent = text;
     this.el.style.display = '';
     this.el.classList.remove('pop');
-    void this.el.offsetWidth;
+    // its size once per remark (read again every frame it was a layout read a frame)
+    this.w = this.el.offsetWidth;
+    this.h = this.el.offsetHeight;
     this.el.classList.add('pop');
   }
 
@@ -98,10 +110,10 @@ export class Remarks {
     if (this.left <= 0) { this.next(); return; }
     if (this.el.style.display === 'none') return;
     const c = this.jan;
-    const p = renderer.worldToScreen(c.currentX ?? 0, (c.y ?? 0) + 2.3, c.currentZ ?? 0);
-    const half = this.el.offsetWidth / 2 + 6;
+    const p = renderer.worldToScreenTo(c.currentX ?? 0, (c.y ?? 0) + 2.3, c.currentZ ?? 0, this.p);
+    const half = this.w / 2 + 6;
     const x = Math.min(window.innerWidth - half, Math.max(half, p.x));
-    const y = Math.max(this.el.offsetHeight + 70, p.y);
+    const y = Math.max(this.h + 70, p.y);
     this.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
   }
 }

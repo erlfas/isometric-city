@@ -10,7 +10,8 @@ import { hotspotModels, ITEM_SCALE, type HotspotDef, type ItemsData } from './in
  *
  * Drawing: each hotspot's models (items.glb nodes) are placed in the town's static batches like
  * any building (`placeHotspots`, before the batches are built) and shown or hidden per
- * placement (taken, or a story flag: the register chest open or shut). They use the town's
+ * placement (taken: the story flag taken.<id>; or another flag: the register chest open or
+ * shut), never cut away or ghosted while hidden (static-batches.ts). They use the town's
  * own materials, so no batch is added; they cast no shadow. Items are left out of the
  * navigation grid (main.ts): a key on a desk is no wall, and it goes away.
  *
@@ -29,7 +30,8 @@ export interface Hotspot {
   centre: THREE.Vector3;
   /** Rough size (m) for picking. */
   radius: number;
-  taken: boolean;
+  /** The story flag set when it is picked up (taken.<id>): saved with the story's flags. */
+  takenFlag: string;
 }
 
 /** Place every hotspot's models (renderer.populateCityScene's `extras`). */
@@ -52,8 +54,6 @@ const OUTLINE_PX = 2.2;
 export class Hotspots {
   readonly list: Hotspot[] = [];
   readonly byId = new Map<string, Hotspot>();
-  /** Placement indices of the items lying in the town (left out of the nav grid). */
-  readonly itemPlacements = new Set<number>();
   private renderer: ThreeIsometricRenderer;
   private story: GameStory;
   private outlined: Hotspot | null = null;
@@ -73,13 +73,12 @@ export class Hotspots {
       for (const p of placements) {
         const b = p.i >= 0 ? renderer.placementBounds(p.i) : null;
         if (b) box.union(b);
-        if (def.kind === 'item' && p.i >= 0) this.itemPlacements.add(p.i);
       }
       if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(...def.at), new THREE.Vector3(0.2, 0.2, 0.2));
       const h: Hotspot = {
         def, id: def.id, kind: def.kind, item: def.item ?? null, placements,
         centre: box.getCenter(new THREE.Vector3()), radius: Math.max(0.12, box.getSize(new THREE.Vector3()).length() * 0.5),
-        taken: false,
+        takenFlag: `taken.${def.id}`,
       };
       this.list.push(h);
       this.byId.set(h.id, h);
@@ -107,13 +106,20 @@ export class Hotspots {
     this.refresh();
   }
 
+  /** Picked up (the story flag taken.<id>). */
+  taken(h: Hotspot): boolean { return this.story.flags.has(h.takenFlag); }
+
   /** There to be seen and used now: not taken, its flags right. */
   active(h: Hotspot): boolean {
-    if (h.taken) return false;
+    if (!this.on(h)) return false;
+    for (const p of h.placements) if (p.i >= 0 && this.modelOn(p)) return true;
+    return false;
+  }
+
+  /** Not taken, and the hotspot's own flags right. */
+  private on(h: Hotspot): boolean {
     const f = this.story.flags;
-    if (h.def.if && !f.has(h.def.if)) return false;
-    if (h.def.unless && f.has(h.def.unless)) return false;
-    return h.placements.some((p) => p.i >= 0 && this.modelOn(p));
+    return !f.has(h.takenFlag) && (!h.def.if || f.has(h.def.if)) && (!h.def.unless || !f.has(h.def.unless));
   }
 
   private modelOn(p: { if?: string; unless?: string }): boolean {
@@ -124,17 +130,19 @@ export class Hotspots {
   /** Show / hide every placement by the rules (after a flag, a pick-up, a load). */
   refresh(): void {
     for (const h of this.list) {
-      const on = !h.taken && (!h.def.if || this.story.flags.has(h.def.if)) && (!h.def.unless || !this.story.flags.has(h.def.unless));
+      const on = this.on(h);
       for (const p of h.placements) if (p.i >= 0) this.renderer.setPlacementVisible(p.i, on && this.modelOn(p));
     }
     if (this.outlined && !this.active(this.outlined)) this.outline(null);
   }
 
-  /** Picked up: gone from the town. */
+  /** Picked up: gone from the town (a story flag, so a save keeps it). */
   take(h: Hotspot): void {
-    h.taken = true;
+    this.story.setFlag(h.takenFlag); // onFlag refreshes (items-play.ts)
     this.refresh();
   }
+
+  private sp = { x: 0, y: 0 };
 
   /** The active hotspot nearest a screen point within the pick radius, or null. */
   pick(sx: number, sy: number, touch: boolean): Hotspot | null {
@@ -143,7 +151,7 @@ export class Hotspots {
     const pxPerM = window.innerHeight / Math.max(1, this.renderer.zoom);
     for (const h of this.list) {
       if (!this.active(h)) continue;
-      const p = this.renderer.worldToScreen(h.centre.x, h.centre.y, h.centre.z);
+      const p = this.renderer.worldToScreenTo(h.centre.x, h.centre.y, h.centre.z, this.sp);
       const d = Math.hypot(p.x - sx, p.y - sy);
       const r = Math.max(base, h.radius * pxPerM);
       if (d < r && d < bestD) { bestD = d; best = h; }
@@ -151,9 +159,9 @@ export class Hotspots {
     return best;
   }
 
-  /** Screen point of its middle (labels, the flight to the satchel, tests). */
-  screenOf(h: Hotspot): { x: number; y: number } {
-    return this.renderer.worldToScreen(h.centre.x, h.centre.y, h.centre.z);
+  /** Screen point of its middle (labels, the flight to the satchel, tests); into `out` if given. */
+  screenOf(h: Hotspot, out: { x: number; y: number } = { x: 0, y: 0 }): { x: number; y: number } {
+    return this.renderer.worldToScreenTo(h.centre.x, h.centre.y, h.centre.z, out);
   }
 
   /** Outline this hotspot (null: none). */

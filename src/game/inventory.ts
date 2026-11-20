@@ -8,13 +8,17 @@ import { L } from './lines';
  * other lines while a story flag is set (`variants`: the wet note once dried). What the items
  * do is in Ink (story/items.ink); the satchel's contents are GameStory.items.
  */
-export interface ItemVariant { flag: string; name?: string; desc?: string }
+export interface ItemVariant { flag: string; name?: string; desc?: string; inline?: string }
 export interface ItemDef {
   id: string;
   name: string;
   desc: string;
   /** Using it on a person: shown or given (the hover label; Ink decides what happens). */
   verb: 'show' | 'give';
+  /** Line id of its name inside a sentence, with its article ("Give a few groschen to ..."). */
+  inline?: string;
+  /** Taking it up jingles (metal) or rustles (default). */
+  sound?: 'metal';
   /** In the satchel when the game starts. */
   start?: boolean;
   variants?: ItemVariant[];
@@ -25,8 +29,9 @@ export interface HotspotDef {
   /** item: an item lying there (picked up); fixed: an object to look at and use things on. */
   kind: 'item' | 'fixed';
   item?: string;
-  /** Line id of its name (items: the item's). */
+  /** Line id of its name (items: the item's), and of its name inside a sentence. */
   name?: string;
+  inline?: string;
   model?: string;
   models?: HotspotModel[];
   at: [number, number, number];
@@ -84,8 +89,12 @@ export class Inventory {
 
   name(id: string): string { return L(this.nameId(id)); }
   desc(id: string): string { return L(this.descId(id)); }
+  /** Its name inside a sentence ("the register keys"; its name if it has none). */
+  inline(id: string): string { return L(this.variant(id)?.inline ?? this.defs.get(id)?.inline ?? this.nameId(id)); }
 
   verb(id: string): 'show' | 'give' { return this.defs.get(id)?.verb ?? 'show'; }
+  /** The sound of taking it up. */
+  sound(id: string): 'take' | 'take_metal' { return this.defs.get(id)?.sound === 'metal' ? 'take_metal' : 'take'; }
 }
 
 /** A label from a template line ("Show {item} to {who}"). */

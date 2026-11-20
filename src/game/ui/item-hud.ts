@@ -10,7 +10,9 @@ import { L } from '../lines';
  * - the flight of an icon from where it was picked up to the satchel button;
  * - a glint now and then over the items lying near Jan, so they can be found (phones too).
  */
-const GLINT_EVERY = 3.2;
+/** A glint every so many seconds; more often until the first thing is picked up. */
+export const GLINT_EVERY = 3.2;
+export const GLINT_EVERY_FIRST = 1.6;
 
 export class ItemHud {
   readonly label: HTMLDivElement;
@@ -22,7 +24,7 @@ export class ItemHud {
   private chipImg: HTMLImageElement;
   private chipText: HTMLElement;
   private cursorFor = '';
-  private glints = new Map<string, HTMLDivElement>();
+  private glints = new Map<string, { el: HTMLDivElement; seen: number; x: number; y: number }>();
   private glintT = 0;
   private parent: HTMLElement;
   /** Flights started (checks). */
@@ -81,16 +83,30 @@ export class ItemHud {
 
   /** The label by the mouse (null hides it). */
   setLabel(text: string | null, x = 0, y = 0): void {
-    if (!text) { if (this.label.style.display !== 'none') this.label.style.display = 'none'; return; }
-    if (this.label.textContent !== text) this.label.textContent = text;
-    this.label.style.display = '';
+    if (!text) {
+      if (this.labelOn) { this.label.style.display = 'none'; this.labelOn = false; }
+      return;
+    }
+    if (!this.labelOn) { this.label.style.display = ''; this.labelOn = true; }
+    if (this.labelNow !== text) {
+      this.label.textContent = text;
+      this.labelNow = text;
+      this.labelW = this.label.offsetWidth; // measured once per text, not every frame
+    }
     // right of the pointer, or left of it near the screen's right edge
-    const w = this.label.offsetWidth;
-    const lx = x + 16 + w > window.innerWidth - 6 ? x - 12 - w : x + 16;
-    this.label.style.transform = `translate(${Math.round(Math.max(6, lx))}px, ${Math.round(y + 18)}px)`;
+    const w = this.labelW;
+    const lx = Math.round(Math.max(6, x + 16 + w > window.innerWidth - 6 ? x - 12 - w : x + 16)), ly = Math.round(y + 18);
+    if (lx === this.labelX && ly === this.labelY) return;
+    this.labelX = lx; this.labelY = ly;
+    this.label.style.transform = `translate(${lx}px, ${ly}px)`;
   }
+  private labelOn = false;
+  private labelNow = '';
+  private labelW = 0;
+  private labelX = NaN;
+  private labelY = NaN;
 
-  get labelText(): string | null { return this.label.style.display === 'none' ? null : this.label.textContent; }
+  get labelText(): string | null { return this.labelOn ? this.labelNow : null; }
 
   /** The touch card over a hotspot: its name and its primary action (Take / Look). */
   showCard(name: string, primary: string | null): void {
@@ -103,11 +119,19 @@ export class ItemHud {
   hideCard(): void { this.card.style.display = 'none'; }
   get cardOpen(): boolean { return this.card.style.display !== 'none'; }
 
-  placeCard(x: number, y: number): void {
+  /** Keep the card over the hotspot at (x, y); below it instead when above it would cover Jan
+   *  (his figure from `janTop` to `janFeet` on screen at `janX`) or leave the screen. */
+  placeCard(x: number, y: number, janX: number, janTop: number, janFeet: number): void {
     if (!this.cardOpen) return;
-    const half = this.card.offsetWidth / 2 + 6;
+    const w = this.card.offsetWidth, h = this.card.offsetHeight;
+    const half = w / 2 + 6;
     const cx = Math.min(window.innerWidth - half, Math.max(half, x));
-    this.card.style.transform = `translate(${Math.round(cx)}px, ${Math.round(y - 18)}px) translate(-50%, -100%)`;
+    const top = y - 18 - h;
+    const coversJan = Math.abs(janX - cx) < w / 2 + 14 && janTop < y - 18 && janFeet > top;
+    const below = (coversJan || top < 70) && y + 18 + h < window.innerHeight - 8;
+    this.card.style.transform = below
+      ? `translate(${Math.round(cx)}px, ${Math.round(y + 18)}px) translate(-50%, 0)`
+      : `translate(${Math.round(cx)}px, ${Math.round(y - 18)}px) translate(-50%, -100%)`;
   }
 
   /** The item in hand (null: none): the chip, and the cursor its icon (32 px). */
@@ -152,30 +176,37 @@ export class ItemHud {
     anim.onfinish = () => { img.remove(); done(); };
   }
 
-  /** Glints over these screen points (item hotspots near Jan, on screen), by id. */
-  updateGlints(points: { id: string; x: number; y: number }[], dt: number): void {
+  /** Glints over the first `n` of these screen points (item hotspots near Jan, on screen), by
+   *  id; one every `every` seconds (more often until the first pick-up). */
+  updateGlints(points: readonly { id: string; x: number; y: number }[], n: number, dt: number, every = GLINT_EVERY): void {
     this.glintT += dt;
-    const flash = this.glintT > GLINT_EVERY;
+    const flash = this.glintT > every;
     if (flash) this.glintT = 0;
-    const seen = new Set<string>();
-    for (const p of points) {
-      seen.add(p.id);
+    const stamp = ++this.glintStamp;
+    for (let k = 0; k < n; k++) {
+      const p = points[k];
       let g = this.glints.get(p.id);
       if (!g) {
-        g = document.createElement('div');
-        g.className = 'hot-glint';
-        this.parent.appendChild(g);
-        this.glints.set(p.id, g);
+        const el = document.createElement('div');
+        el.className = 'hot-glint';
+        this.parent.appendChild(el);
+        this.glints.set(p.id, (g = { el, seen: 0, x: NaN, y: NaN }));
       }
-      g.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -50%)`;
+      g.seen = stamp;
+      const x = Math.round(p.x), y = Math.round(p.y);
+      if (x !== g.x || y !== g.y) {
+        g.x = x; g.y = y;
+        g.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+      }
       if (flash) {
-        g.classList.remove('on');
-        void g.offsetWidth;
-        g.classList.add('on');
+        g.el.classList.remove('on');
+        void g.el.offsetWidth; // restart the animation
+        g.el.classList.add('on');
       }
     }
-    for (const [id, g] of this.glints) if (!seen.has(id)) { g.remove(); this.glints.delete(id); }
+    for (const [id, g] of this.glints) if (g.seen !== stamp) { g.el.remove(); this.glints.delete(id); }
   }
+  private glintStamp = 0;
 }
 
 /** A 32 px copy of an icon for the cursor (browsers want small cursor images). */

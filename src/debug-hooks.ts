@@ -45,7 +45,7 @@ import { roomCentre } from './engine/interiors';
  *         items: items(), pickUp(hotspot), lookAt(hotspot,walk?), examine(item), satchel(open?),
  *         select(item), hold(item), drop(), useOn(target,item?), combine(a,b), showItem(item|null),
  *         give(item), teleport(x,z), hotspotScreen(id), hotspotStand(id), tileScreen(item),
- *         satchelButton() (scripts/items_check.mjs)
+ *         satchelButton(), hotspotPlacements(id), setFlag(name) (scripts/items_check.mjs)
  *   #opening                        play the new game's opening (E1 at the wagon) even with
  *                                    other parameters; any other hash skips it (M1's start)
  *   audio.debugState(): context state, music, crowd level, audible workshops
@@ -127,6 +127,11 @@ export interface GameDebug {
   /** A satchel tile's middle on screen (open satchel), the satchel button's. */
   tileScreen(itemId: string): { x: number; y: number } | null;
   satchelButton(): { x: number; y: number };
+  /** A hotspot's placements (static batches): index, hidden by the story, handed to the
+   *  cutaway (cut away or ghosted), drawn in the batches now. */
+  hotspotPlacements(hotspotId: string): { i: number; hidden: boolean; cut: boolean; drawn: boolean }[];
+  /** Set a story flag as the game would (checks). */
+  setFlag(name: string): void;
 }
 
 export interface DebugExtras {

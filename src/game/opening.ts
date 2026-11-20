@@ -53,6 +53,8 @@ export class Opening {
   /** A toast (line id): Jan's first thought (under his feet), the warden calling after him
    *  (over the warden), the controls hint. */
   onToast: ((lineId: string, opts?: { who?: Citizen; below?: boolean }) => void) | null = null;
+  /** The player is busy (the satchel open): the warden waits before he starts. */
+  busy: (() => boolean) | null = null;
 
   private sim: SimulationEngine;
   private renderer: ThreeIsometricRenderer;
@@ -173,7 +175,8 @@ export class Opening {
       const jan = this.player.jan;
       const d = Math.hypot((w.currentX ?? 0) - (jan.currentX ?? 0), (w.currentZ ?? 0) - (jan.currentZ ?? 0));
       const janIdle = this.sim.controlState(jan.id)?.phase === 'IDLE';
-      if (this.sim.waiting(this.wardenIdx) && d < 2.6 && janIdle) {
+      // not over the open satchel: he waits until the player has closed it
+      if (this.sim.waiting(this.wardenIdx) && d < 2.6 && janIdle && !this.busy?.()) {
         conv.openWith(w);
         this.phase = 'talking';
         return;

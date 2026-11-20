@@ -106,7 +106,6 @@ export class SatchelPanel {
   }
 
   get open(): boolean { return this.el.classList.contains('open'); }
-  get showMode(): boolean { return this.open && this.mode === 'show'; }
   get selectedId(): string | null { return this.selected; }
 
   show(mode: SatchelMode, hint: string): void {

@@ -37,16 +37,21 @@ export class Toast {
 
   get text(): string | null { return this.left > 0 ? this.el.textContent : null; }
 
+  /** Seconds since the last toast went (0 while one shows). */
+  get quietFor(): number { return this.left > 0 ? 0 : this.quiet; }
+  private quiet = Infinity;
+
   /** Gone now (something else is shown where it stands: a hotspot's card). */
   hide(): void {
+    if (this.left > 0) this.quiet = 0;
     this.left = 0;
     this.el.style.display = 'none';
   }
 
   update(renderer: ThreeIsometricRenderer, dt: number): void {
-    if (this.left <= 0) return;
+    if (this.left <= 0) { this.quiet += dt; return; }
     this.left -= dt;
-    if (this.left <= 0) { this.el.style.display = 'none'; return; }
+    if (this.left <= 0) { this.el.style.display = 'none'; this.quiet = 0; return; }
     const c = this.who;
     const p = renderer.worldToScreen(c.currentX ?? 0, (c.y ?? 0) + (this.below ? -0.15 : 2.4), c.currentZ ?? 0);
     this.el.style.opacity = String(Math.min(1, this.left / 0.6));

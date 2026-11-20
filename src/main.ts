@@ -179,6 +179,7 @@ async function bootstrap() {
   gates.onToast = say;
 
   // Items (M3): the satchel, hotspots in the town, the item in hand (src/game/items-play.ts).
+  const HINT_QUIET_S = 2;
   const inventory = new Inventory(itemsData, story);
   const hotspots = new Hotspots(itemsData, hotspotPlaced, threeRenderer, story);
   const itemViews = new ItemViews(threeRenderer.models);
@@ -188,8 +189,11 @@ async function bootstrap() {
   const items = new ItemPlay({ sim, renderer: threeRenderer, audio, player, story, lines, inventory, hotspots,
     views: itemViews, remarks, conversation, satchel, hud: itemHud });
   items.onToast = say;
-  items.hintReady = () => opening.phase === 'done' && !toast.text;
+  // The items hint waits for a quiet moment: no toast for a while (it would replace one), not
+  // while the gates are shut (the wicket's toasts), not before the opening is over.
+  items.hintReady = () => opening.phase === 'done' && toast.quietFor > HINT_QUIET_S && !gates.shut;
   items.onCard = () => toast.hide();
+  opening.busy = () => items.satchelOpen;
   interact.before = (sx, sy, touch) => items.tap(sx, sy, touch);
 
   // The bells ring (the HUD shows which); no chronicle line for each.
@@ -334,8 +338,13 @@ async function bootstrap() {
   // Right-click: puts the item in hand back, or looks at the hotspot under the mouse.
   viewportContainer.addEventListener('contextmenu', (e) => {
     e.preventDefault();
+    // a mouse's only: Android also sends one after a long press, which looked already
+    if (lastPointer !== 'mouse') return;
     if (!conversation.open && !items.satchelOpen) items.context(e.clientX, e.clientY);
   });
+  // The mouse gone from the page (or the window from the front): no hover label left behind.
+  document.documentElement.addEventListener('pointerleave', () => items.hover(mouse.x, mouse.y, false));
+  window.addEventListener('blur', () => items.hover(mouse.x, mouse.y, false));
 
   // Wheel zoom for mouse
   window.addEventListener('wheel', (e) => {
@@ -390,22 +399,25 @@ async function bootstrap() {
     const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
     // The satchel open: Esc, I or Tab close it (in a conversation's show: back to the choices);
     // nothing else acts meanwhile.
+    const satchelKey = plain && (e.key === 'Tab' || e.key === 'i' || e.key === 'I');
     if (items.satchelOpen) {
-      if (plain && (e.key === 'Escape' || e.key === 'Tab' || e.key === 'i' || e.key === 'I')) {
+      if (plain && (e.key === 'Escape' || satchelKey)) {
         e.preventDefault();
+        if (e.repeat) return; // a key held down does not open and shut it over and over
         if (items.satchelMode === 'show') items.pickToShow(null); else items.closeSatchel();
       }
       return;
     }
     // A conversation takes Space / Enter, 1-9, the arrows and Esc; nothing else in the game
-    // acts meanwhile (browser keys pass: only the keys used are prevented).
+    // acts meanwhile (browser keys pass: only the keys used are prevented). I / Tab bring a
+    // toast while talking or walking up to someone ("Show him something..." opens it).
     if (conversation.key(e)) { e.preventDefault(); return; }
-    if (conversation.open) return;
-    if (plain && (e.key === 'Tab' || e.key === 'i' || e.key === 'I') && !e.repeat) {
+    if (satchelKey) {
       e.preventDefault();
-      items.openSatchel('browse');
+      if (!e.repeat) items.requestSatchel();
       return;
     }
+    if (conversation.open) return;
     if (e.key === 'Escape' && items.escape()) return;
     const panStep = window.innerHeight * 0.15; // screen pixels
     if (MOVE_KEYS.has(e.code)) { player.key(e.code, true); return; }
@@ -677,6 +689,9 @@ async function bootstrap() {
       },
       tileScreen: (id) => satchel.tileCentre(id),
       satchelButton: () => satchel.buttonCentre(),
+      hotspotPlacements: (id) => (hotspots.byId.get(id)?.placements ?? [])
+        .filter((p) => p.i >= 0).map((p) => ({ i: p.i, ...threeRenderer.placementState(p.i) })),
+      setFlag: (name) => story.setFlag(name),
     };
     installDebugHooks(threeRenderer, sim, audio, { inspect: (c) => ui.inspectCitizen(c), game });
     installBirdDebug(birds, threeRenderer.camera, (x, z, zoom) => threeRenderer.snapTo(x, z, zoom));

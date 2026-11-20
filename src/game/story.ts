@@ -83,7 +83,7 @@ export class GameStory {
       this.clues.add(id);
       this.onClue?.(id);
     }, false);
-    s.BindExternalFunction('set_flag', (name: string) => { this.flags.add(name); this.onFlag?.(name); }, false);
+    s.BindExternalFunction('set_flag', (name: string) => { this.setFlag(name); }, false);
     s.BindExternalFunction('has_flag', (name: string) => this.flags.has(name), true);
     s.BindExternalFunction('gesture', (name: string) => { this.onGesture?.(name); }, false);
     this.story = s;
@@ -113,6 +113,13 @@ export class GameStory {
 
   /** An Ink variable (debug and checks). */
   variable(name: string): unknown { return this.story.variablesState[name]; }
+
+  /** Set a story flag (Ink's set_flag, or the game's own: `taken.<hotspot>`). */
+  setFlag(name: string): void {
+    if (this.flags.has(name)) return;
+    this.flags.add(name);
+    this.onFlag?.(name);
+  }
 
   /** Into the satchel (no-op if it is there). */
   give(id: string): void {
