@@ -1,7 +1,9 @@
 import { LINEUP_ROW, LINEUP_ROW_GAP, LINEUP_STEP, type ThreeIsometricRenderer } from './engine/three-renderer';
-import type { SimulationEngine } from './engine/simulation';
+import type { ClosurePass, ControlState, SimulationEngine } from './engine/simulation';
 import type { Soundscape } from './engine/audio';
 import type { Citizen } from './types';
+import type { Player } from './game/player';
+import type { Gates } from './game/gates';
 import * as THREE from 'three';
 import { roomCentre } from './engine/interiors';
 
@@ -35,8 +37,9 @@ import { roomCentre } from './engine/interiors';
  * until the player moves him, follow= overrides it.
  *
  * window.__lublin: { renderer, sim, audio, ready, snapTo(x,z,zoom?,q?), find(model), stats(), game }
- *   game: Jan and the gates (main.ts): jan(), walkTo(x,z), enter(parcel|model,n), steer(dx,dz),
- *         openWicket(gateId), gateState(), card(), tap(sx,sy)
+ *   game: Jan and the gates (GameDebug below): jan(), walkTo(x,z,run?), enter(parcel|model,n),
+ *         steer(dx,dz), restInBed(), openWicket(gateId,until?), gateState(), toast(), card(),
+ *         tap(sx,sy,run?), screenOf(x,z)
  *   audio.debugState(): context state, music, crowd level, audible workshops
  * Read any of it from a script: node scripts/probe.mjs "<hash>" "__lublin.stats()"
  * `ready` turns true after the first frame with the scene populated.
@@ -45,9 +48,34 @@ import { roomCentre } from './engine/interiors';
  *  rotation (checked by screenshot); zoom close enough to judge faces. */
 const LINEUP_SPOT = [-15.5, -25.5, 3.5] as const;
 
+/** `__lublin.game` (built in main.ts): Jan and the gates, for scripts (scripts/jan_check.mjs). */
+export interface GameDebug {
+  player: Player;
+  gates: Gates;
+  /** Jan's phase, position, destination, gait, pose (sim.controlState). */
+  jan(): ControlState | null;
+  walkTo(x: number, z: number, run?: boolean): boolean;
+  /** Into a building by parcel id or model[,n] (its door nearest Jan). */
+  enter(id: string, n?: number): boolean;
+  /** WASD by hand: a world direction, (0, 0) stops. */
+  steer(dx: number, dz: number): void;
+  /** To his own bed, lying there (sim.restInBed). */
+  restInBed(): boolean;
+  openWicket(gateId: string, until?: number): boolean;
+  gateState(): { id: string; shut: boolean; pass: ClosurePass | null; barred: boolean }[];
+  /** The toast over Jan now, or null. */
+  toast(): string | null;
+  /** Id of the citizen whose card is shown, or null. */
+  card(): string | null;
+  /** A left-click / tap at a screen point (run: double-click / Shift+click). */
+  tap(sx: number, sy: number, run?: boolean): void;
+  /** Screen point of a ground point. */
+  screenOf(x: number, z: number): { x: number; y: number };
+}
+
 export interface DebugExtras {
   inspect: (c: Citizen) => void;
-  game: { walkTo: (x: number, z: number) => boolean } & Record<string, unknown>;
+  game: GameDebug;
 }
 
 export function installDebugHooks(renderer: ThreeIsometricRenderer, sim: SimulationEngine, audio: Soundscape,

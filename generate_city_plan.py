@@ -147,8 +147,9 @@ PLAYER_PARCEL = "p_001_player_workshop"
 
 def empty_player_lodging(parcels, citizens):
     """Post-pass with its own RNG: the player's lodging (Jan of Sandomierz, docs/rpg_plan.md)
-    has no residents and no workers. Residents move to other suburb houses without a craft,
-    the joiners to the suburb's other carpenters (any carpenter if it has none)."""
+    has no residents and no workers. The household moves as a whole to the least occupied
+    suburb house without a craft (an empty one if any; beds numbered on after the residents
+    there), the joiners to the suburb's other carpenters (any carpenter if it has none)."""
     rng = random.Random(1392_13)
     by_id = {p["id"]: p for p in parcels}
     lodging = by_id[PLAYER_PARCEL]
@@ -164,12 +165,15 @@ def empty_player_lodging(parcels, citizens):
                 s["location"] = new
         c[key] = new
 
-    for cid in list(lodging["residents"]):
+    fewest = min(len(p["residents"]) for p in homes)
+    home = rng.choice([p for p in homes if len(p["residents"]) == fewest])
+    for cid in sorted(lodging["residents"], key=lambda r: cits[r]["bedNumber"]):
         c = cits[cid]
-        home = rng.choice(homes)
         home["residents"].append(cid)
         move(c, "homeParcelId", PLAYER_PARCEL, home["id"])
         c["bedNumber"] = len(home["residents"])
+    print(f"[CityPlanGenerator] Player lodging: its household of {len(lodging['residents'])} moved to "
+          f"{home['id']} ({fewest} living there before).")
     for cid in list(lodging["workplaceFor"]):
         c = cits[cid]
         shop = rng.choice(near)

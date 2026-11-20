@@ -16,12 +16,14 @@ import { Horses, installHorseDebug } from './engine/horses';
 import { Wagon, installWagonDebug } from './engine/wagon';
 import { StableCrew } from './engine/stable-crew';
 import { UIController } from './ui/inspector';
-import { IsometricCamera } from './engine/camera';
 import { TouchGestureManager } from './engine/touch';
-import { addJan, Player } from './game/player';
-import { Gates, GATE_NAMES } from './game/gates';
+import { addJan, Player, SPAWN_QUADRANT, SPAWN_ZOOM } from './game/player';
+import { Gates } from './game/gates';
 import { Interact } from './game/interact';
 import { CitizenCard } from './game/ui/citizen-card';
+import { Toast } from './game/ui/toast';
+import { GroundRing } from './game/ground-ring';
+import type { GameDebug } from './debug-hooks';
 
 async function bootstrap() {
   console.log('[Lublin 1392] Bootstrapping high-fidelity 3D medieval city simulation...');
@@ -76,10 +78,13 @@ async function bootstrap() {
   // Day 1 begins at matins, Jan on the Kraków road outside the gate.
   sim.setTime(5);
   const player = new Player(sim, threeRenderer);
-  const gates = new Gates(plan, sim);
-  // Looking from the road toward the town: the gate ahead of him.
-  threeRenderer.snapTo(player.x, player.z, 30, 2);
+  const gates = new Gates(plan, sim, player.jan);
+  // On the road by the barbican, the gate in view and nothing in front of him.
+  threeRenderer.snapTo(player.x, player.z, SPAWN_ZOOM, SPAWN_QUADRANT);
   threeRenderer.recentre();
+  // Rings on the ground: under Jan, and where he is walking to.
+  const janRing = new GroundRing(threeRenderer.scene, { fill: 0.14, band: [0.66, 0.8], name: 'jan-ring' });
+  const targetRing = new GroundRing(threeRenderer.scene, { fill: 0, band: [0.62, 0.82], name: 'target-ring' });
   updateCompassUI();
   const audio = new Soundscape();
   audio.configure(plan);
@@ -100,31 +105,24 @@ async function bootstrap() {
     pan: (x, z) => (threeRenderer.worldToScreen(x, 0, z).x / webglCanvas.clientWidth) * 2 - 1,
   };
 
-  // Dummy fallback camera for UIController
-  const dummyCamera = new IsometricCamera(window.innerWidth, window.innerHeight);
-  // The registry inspector (needs, schedule, following) is a developer tool now: debug hash
-  // `inspect=` (debug-hooks.ts). The player gets the citizen card.
-  const ui = new UIController(sim, dummyCamera);
+  // The HUD; its registry inspector (needs, schedule, following) is a developer tool, opened
+  // only by the debug hash `inspect=` (debug-hooks.ts). The player gets the citizen card.
+  const ui = new UIController(sim);
   ui.onFollowToggle = (c) => { threeRenderer.followingCitizen = c; };
-  const card = new CitizenCard(document.getElementById('app') ?? document.body);
+  const app = document.getElementById('app') ?? document.body;
+  const card = new CitizenCard(app);
+  const toast = new Toast(player.jan, app);
   const interact = new Interact(sim, threeRenderer, player, card);
   card.onTalk = (c) => {
     // Conversations come in M2 (docs/rpg_plan.md).
     console.log(`[game] talk to ${c.name} (${c.id}): dialogue arrives in M2`);
     card.hide();
   };
-  let barredT = 0;
-  sim.onBarred = (c, gate) => {
-    if (c !== player.jan || performance.now() - barredT < 4000) return;
-    barredT = performance.now();
-    ui.showEventNotification(`${(GATE_NAMES[gate.id] ?? 'The gate').replace(/^the/, 'The')} is shut for the night. It opens at matins.`);
-  };
+  // A shut gate: the watch opens the wicket for the scribe (gates.ts; M2 asks the guard).
+  gates.onToast = (text) => toast.show(text);
 
-  // Bell Toll notification binding
-  sim.onBellToll = (bellName: string, hour: number) => {
-    audio.tollHour(hour);
-    ui.showEventNotification(`🔔 Church Bells Toll: ${bellName} — All burghers proceed according to civic duty.`);
-  };
+  // The bells ring (the HUD shows which); no chronicle line for each.
+  sim.onBellToll = (_bellName: string, hour: number) => audio.tollHour(hour);
 
   sim.onDoor = (d, opening) => audio.door(d.x, d.z, opening);
 
@@ -197,14 +195,14 @@ async function bootstrap() {
   const viewportContainer = document.getElementById('viewport-container') || webglCanvas;
 
   // Tap / left-click acts (src/game/interact.ts): a citizen's card, walk into a building,
-  // walk to a point. A second tap is just another tap.
-  function handleSelection(screenX: number, screenY: number) {
+  // walk to a point. Shift+click, or the second tap of a double-tap / double-click, runs.
+  function handleSelection(screenX: number, screenY: number, run = false) {
     audio.init();
-    interact.tap(screenX, screenY, lastPointer !== 'mouse');
+    interact.tap(screenX, screenY, lastPointer !== 'mouse', run || shiftDown);
   }
-  let lastPointer = 'mouse';
-  window.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; }, { capture: true });
-  const handleDoubleTap = handleSelection;
+  let lastPointer = 'mouse', shiftDown = false;
+  window.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; shiftDown = e.shiftKey; }, { capture: true });
+  const handleDoubleTap = (x: number, y: number) => handleSelection(x, y, true);
 
   // Initialize unified TouchGestureManager for single/multi-touch and clicks
   new TouchGestureManager(viewportContainer, {
@@ -230,6 +228,12 @@ async function bootstrap() {
     onDoubleTap: (screenX, screenY) => {
       handleDoubleTap(screenX, screenY);
     },
+    // Touch: hold a finger on a building to look inside it (like holding C with a mouse).
+    onLongPress: (screenX, screenY) => {
+      threeRenderer.peek = interact.buildingAt(screenX, screenY);
+      if (threeRenderer.peek && 'vibrate' in navigator) navigator.vibrate?.(20);
+    },
+    onLongPressEnd: () => { threeRenderer.peek = null; },
     onInteractionStart: () => {
       audio.init();
     }
@@ -300,7 +304,7 @@ async function bootstrap() {
     else if (e.key === 'Escape') card.hide();
     else if ((e.key === 'c' || e.key === 'C') && !e.repeat) {
       // Hold C: look into the building under the mouse.
-      threeRenderer.peek = threeRenderer.pickBuilding(mouse.x, mouse.y, sim.buildings.all);
+      threeRenderer.peek = interact.buildingAt(mouse.x, mouse.y);
       peekByKey = true;
     }
   });
@@ -370,6 +374,11 @@ async function bootstrap() {
     }
     for (const c of shownInside) c.hidden = false;
     threeRenderer.updateCitizens(sim.citizens, dt);
+    // Jan's ring while he is drawn (outdoors, or in the cutaway); the walk target's.
+    const jan = player.jan, zoom = threeRenderer.zoom;
+    janRing.set(jan.hidden ? null : { x: jan.currentX ?? 0, y: jan.y ?? 0, z: jan.currentZ ?? 0 }, zoom, 1.5);
+    const t = interact.target;
+    targetRing.set(t ? { x: t.x, y: sim.groundHeight(t.x, t.z), z: t.z } : null, zoom, 1.1);
     for (const c of shownInside) c.hidden = true;
     threeRenderer.updateDoors(sim.activeDoors, sim.simTimeHours);
     windowsT -= dt;
@@ -404,6 +413,7 @@ async function bootstrap() {
     // 4. Render 2.5D Speech Bubbles and Hover Prompt on Overlay Canvas
     renderOverlayUI(overlayCtx, threeRenderer);
     card.update(threeRenderer);
+    toast.update(threeRenderer, dt);
 
     // 5. Update HUD
     ui.updateHUD();
@@ -413,7 +423,8 @@ async function bootstrap() {
   function renderOverlayUI(ctx: CanvasRenderingContext2D, renderer: ThreeIsometricRenderer) {
     // Nothing to show and nothing to wipe: leave the canvas alone, so the browser does not
     // re-composite a full-screen layer on every frame.
-    const busy = renderer.activeBubbles.length > 0 || !!renderer.hoveredCitizen || !!interact.target;
+    // (The rings under Jan and at his walk target are 3D: ground-ring.ts.)
+    const busy = renderer.activeBubbles.length > 0 || !!renderer.hoveredCitizen;
     if (!busy && !overlayDrawn) return;
     overlayDrawn = busy;
     ctx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
@@ -469,44 +480,30 @@ async function bootstrap() {
       ctx.stroke();
       ctx.restore();
     }
-    // Where Jan is walking to.
-    const t = interact.target;
-    if (t) {
-      const p = renderer.worldToScreen(t.x, 0.05, t.z);
-      const s = 120 / renderer.zoom;
-      ctx.save();
-      ctx.strokeStyle = 'rgba(243, 229, 171, 0.85)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.ellipse(p.x, p.y, s * 2, s, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
   }
 
   // Debug hooks first, so a hash view is in place before the first frame (the crowd's
   // detail level has hysteresis: it must not depend on whether a frame ran at the start view).
   if (import.meta.env.DEV) {
     const { installDebugHooks } = await import('./debug-hooks');
-    installDebugHooks(threeRenderer, sim, audio, {
-      inspect: (c) => ui.inspectCitizen(c),
-      game: {
-        player, gates,
-        /** Jan's position, phase and destination. */
-        jan: () => sim.controlState(player.jan.id),
-        walkTo: (x: number, z: number) => player.walkTo(x, z),
-        /** Into a building by parcel id or model[,n] (its door nearest Jan). */
-        enter: (id: string, n = 0) => {
-          const b = sim.buildings.byParcel.get(id) ?? sim.buildings.byModel.get(id)?.[n];
-          return b ? player.walkTo(player.x, player.z, b) : false;
-        },
-        steer: (dx: number, dz: number) => sim.steerControlled(player.jan.id, dx, dz),
-        openWicket: (gateId: string) => gates.openWicket(gateId),
-        gateState: () => gates.lines.map(({ id, shut, passes }) => ({ id, shut, passes })),
-        card: () => card.citizen?.id ?? null,
-        tap: (sx: number, sy: number) => interact.tap(sx, sy, false),
+    const game: GameDebug = {
+      player, gates,
+      jan: () => sim.controlState(player.jan.id),
+      walkTo: (x, z, run = false) => player.walkTo(x, z, null, run),
+      enter: (id, n = 0) => {
+        const b = sim.buildings.byParcel.get(id) ?? sim.buildings.byModel.get(id)?.[n];
+        return b ? player.walkTo(player.x, player.z, b) : false;
       },
-    });
+      steer: (dx, dz) => sim.steerControlled(player.jan.id, dx, dz),
+      restInBed: () => player.restInBed(),
+      openWicket: (gateId, until) => gates.openWicket(gateId, until),
+      gateState: () => gates.lines.map(({ id, shut, pass, barred }) => ({ id, shut, pass: pass && { ...pass }, barred })),
+      toast: () => toast.text,
+      card: () => card.citizen?.id ?? null,
+      tap: (sx, sy, run = false) => interact.tap(sx, sy, false, run),
+      screenOf: (x, z) => { const p = threeRenderer.worldToScreen(x, sim.groundHeight(x, z), z); return { x: p.x, y: p.y }; },
+    };
+    installDebugHooks(threeRenderer, sim, audio, { inspect: (c) => ui.inspectCitizen(c), game });
     installBirdDebug(birds, threeRenderer.camera, (x, z, zoom) => threeRenderer.snapTo(x, z, zoom));
     installWildlifeDebug(wildlife, (x, z, zoom) => threeRenderer.snapTo(x, z, zoom));
     installHorseDebug(horses, (x, z, zoom) => threeRenderer.snapTo(x, z, zoom));

@@ -45,7 +45,6 @@
             <button id="btn-play-pause" class="active" title="Toggle Simulation Time">⏸ Pause</button>
           </div>
 
-          <button id="btn-toll-bell" class="gold-btn desktop-only" title="Toll Collegiate Church Bells">🔔 Toll Bell</button>
           <button id="btn-audio-mute" class="desktop-only" title="Toggle Medieval Soundscapes">🔊 Sound</button>
           <button id="btn-music" class="desktop-only" title="Toggle background music">🎵 Music</button>
 
@@ -53,22 +52,11 @@
           <div class="mobile-actions">
             <button id="btn-mobile-play" class="icon-btn active" title="Play / Pause">⏸</button>
             <button id="btn-mobile-audio" class="icon-btn" title="Toggle Sound">🔊</button>
-            <button id="btn-open-menu" class="icon-btn gold-btn" title="Sound &amp; Bells">⏱️</button>
-            <button id="btn-open-layers" class="icon-btn" title="Visualization Layers">🗺️</button>
+            <button id="btn-mobile-music" class="icon-btn" title="Toggle background music">🎵</button>
             <button id="btn-fullscreen" class="icon-btn" title="Toggle Fullscreen">⛶</button>
           </div>
         </div>
       </header>
-
-      <!-- View & Heatmap Modes Toolbar (Desktop) -->
-      <nav id="view-toolbar" class="desktop-only">
-        <span class="toolbar-label">Visualization:</span>
-        <button data-mode="none" class="active">🏰 3D City View</button>
-        <button data-mode="wealth">💰 Wealth Hierarchy</button>
-        <button data-mode="aging">🏚️ Structural Aging & Sag</button>
-        <button data-mode="traffic">🚶 Foot Traffic Density</button>
-        <button data-mode="defense">🛡️ City Defenses & Patrols</button>
-      </nav>
 
       <!-- Camera & Navigation Controls (Bottom-Left / Mobile Floating) -->
       <aside id="nav-panel">
@@ -97,42 +85,9 @@
         </div>
       </aside>
 
-      <!-- Mobile Control Bottom Sheet (Time, Layers) -->
-      <div id="mobile-sheet" class="mobile-sheet">
-        <div class="sheet-backdrop" id="sheet-backdrop"></div>
-        <div class="sheet-card">
-          <div class="sheet-handle-bar">
-            <div class="sheet-handle"></div>
-          </div>
-          <div class="sheet-header">
-            <h3 id="sheet-title">Simulation Controls</h3>
-            <button id="btn-close-sheet" class="close-btn" title="Close Controls">✕</button>
-          </div>
-          <div class="sheet-content">
-            <!-- Time jumps -->
-            <div class="sheet-section" id="sheet-section-time">
-              <button id="btn-mobile-toll-bell" class="gold-btn mobile-full-btn" style="margin-top: 8px;">🔔 Toll Collegiate Church Bells</button>
-              <button id="btn-mobile-music" class="mobile-full-btn" style="margin-top: 8px;">🎵 Background Music</button>
-            </div>
-
-            <!-- Visualization layers -->
-            <div class="sheet-section" id="sheet-section-layers">
-              <div class="section-title">🗺️ Visualization Overlays</div>
-              <div class="sheet-btn-grid">
-                <button data-mode="none" class="active">🏰 3D City View</button>
-                <button data-mode="wealth">💰 Wealth Hierarchy</button>
-                <button data-mode="aging">🏚️ Structural Aging & Sag</button>
-                <button data-mode="traffic">🚶 Foot Traffic Density</button>
-                <button data-mode="defense">🛡️ City Defenses & Patrols</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
       <!-- Touch Help Banner (Shown briefly on mobile start) -->
       <div id="touch-hint" class="touch-hint mobile-only">
-        <span>👆 tap: walk / talk • drag: look around • ✌️ pinch zoom / twist rotate</span>
+        <span>👆 tap: walk / talk • double-tap: run • hold: look inside • drag: look around • ✌️ pinch / twist</span>
       </div>
 
       <!-- Bottom Event Ticker / Chronicle -->

@@ -9,14 +9,20 @@ import type { Building } from '../engine/building-anchors';
  * sim.driveTo, WASD through sim.steerControlled (camera-relative), and the camera stays on
  * him (renderer.focusCitizen).
  *
- * Until his own kit (char_scribe, M7) he wears the merchant kit with a fixed sober look:
- * black chaperon, dark fitted gown, a ledger in the left hand, no chain of office.
+ * Until his own kit (char_scribe, M7) he wears the merchant kit with a fixed sober look: a
+ * dark blue fitted gown (not black: he must read on dark ground and at night), a brown
+ * chaperon, a ledger in the left hand, no chain of office. A ring on the ground marks him
+ * (jan-marker.ts).
  */
 export const JAN_ID = 'cit_jan';
 export const JAN_HOME = 'p_001_player_workshop';
 
-/** He arrives by the Kraków road: this far outside the Kraków Gate, on the road. */
+/** He arrives by the Kraków road: this far outside the Kraków Gate, on the road, ... */
 const SPAWN_OUT = 20;
+/** ... seen from this quadrant (SE, along the barbican): the first frame has nothing in front
+ *  of him to ghost, the gate up to his right (checked by screenshot at matins). */
+export const SPAWN_QUADRANT = 1;
+export const SPAWN_ZOOM = 30;
 
 /** Jan as a plan citizen, added to the plan before the simulation is built. */
 export function addJan(plan: CityPlan): Citizen {
@@ -37,8 +43,9 @@ export function addJan(plan: CityPlan): Citizen {
     schedule: [],
     controlled: true,
     look: {
+      kit: 'char_merchant', // until char_scribe (docs/rpg_plan.md M7)
       choices: { sex: 'm', hat: 'chaperon', gownsleeve: 'fitted', ledger: 'yes', chain: 'no', beard: 'none', hair: 'short' },
-      colors: { gown: '#26232b', fur: '#2e241c', hat: '#1c1a1d', hose: '#1f1d1f', belt: '#3a2a1c', shoes: '#2b211a', hood: '#1c1a1d' },
+      colors: { gown: '#34476e', fur: '#6b5238', hat: '#6a4a2e', hose: '#4a3b2c', belt: '#5a3e24', shoes: '#3b2b1d', hood: '#6a4a2e' },
     },
     currentX: gate.x + (gate.x / l) * SPAWN_OUT,
     currentZ: gate.z + (gate.z / l) * SPAWN_OUT,
@@ -65,10 +72,17 @@ export class Player {
     renderer.focusCitizen = jan;
   }
 
-  /** Walk to a ground point, or into a building (by its door nearest the point). */
-  walkTo(x: number, z: number, building: Building | null = null): boolean {
+  /** Walk (or run) to a ground point, or into a building (by its door nearest the point).
+   *  False if there is no way there on foot. */
+  walkTo(x: number, z: number, building: Building | null = null, run = false): boolean {
     this.renderer.recentre();
-    return this.sim.driveTo(JAN_ID, { x, z, building });
+    return this.sim.driveTo(JAN_ID, { x, z, building, run });
+  }
+
+  /** To his own bed (his lodging), lying there until sent elsewhere (M4: sleep). */
+  restInBed(): boolean {
+    this.renderer.recentre();
+    return this.sim.restInBed(JAN_ID);
   }
 
   /** Movement keys (WASD) held down. */

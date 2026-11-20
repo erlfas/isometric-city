@@ -176,24 +176,68 @@ interface Agent {
    *  a route; a destination given during a door leg, applied when the leg ends. */
   manual: boolean; wx: number; wz: number;
   pending: Dest | null;
+  /** Controlled: run this drive (double-click); where the route went on past a shut closure
+   *  it was cut short at (resumed if a pass is granted there); bound for bed (restInBed). */
+  run: boolean; beyond: Dest | null; barAt: Closure | null; toBed: boolean;
 }
 
 /**
- * A line controlled citizens may not cross while `shut` (a town gate at night), unless
- * `passes` > 0: each crossing then uses one up. Routes for them end short of a shut line.
+ * A pass through a shut closure (the scribe's wicket): one full crossing, valid until the
+ * sim clock reaches `until` (SimulationEngine.clockHours). `from` is the side the crossing
+ * began on (0 = not begun): stepping back over the line before it is done does not use it up;
+ * being `PASS_CLEAR` m past the line on the far side does (onPassed). Plain data (saves).
+ */
+export interface ClosurePass { until: number; from: number }
+
+/**
+ * A line controlled citizens may not cross while `shut` (a town gate at night) without a
+ * `pass`. Routes for them end short of a shut line; the first time they come up against it
+ * on an approach, onBarred fires (`barred` until they walk PASS_RESET m away).
  */
 export interface Closure {
   id: string;
   ax: number; az: number; bx: number; bz: number;
   shut: boolean;
-  passes: number;
+  pass: ClosurePass | null;
+  barred: boolean;
 }
+
+/** A controlled citizen as SimulationEngine.controlState reports it. */
+export interface ControlState {
+  phase: string; manual: boolean;
+  x: number; z: number; destX: number; destZ: number;
+  /** Parcel (or model) of the building they are in. */
+  inside: string | null;
+  running: boolean;
+  /** Walking a leg with the grid off (never true for a controlled citizen). */
+  noClip: boolean;
+  state: string; pose: string | null; slot: string | null;
+}
+
+/** Metres past a closure line on the far side that complete a crossing. */
+const PASS_CLEAR = 4;
+/** Metres from a closure line that end an approach (onBarred may fire again). */
+const PASS_RESET = 12;
 
 /** Where a controlled citizen is told to go: a ground point, or into a building by a door. */
 export interface DriveTarget {
   x: number; z: number;
   building?: Building | null;
   door?: Door | null;
+  /** Run there (the sim's run gait) instead of walking. */
+  run?: boolean;
+}
+
+/** Which side of closure line a-b the point is on (1 / -1; 0 on it). */
+function sideOf(c: Closure, x: number, z: number): number {
+  return Math.sign((c.bx - c.ax) * (z - c.az) - (c.bz - c.az) * (x - c.ax));
+}
+
+/** Distance from a point to closure segment a-b. */
+function distToClosure(c: Closure, x: number, z: number): number {
+  const sx = c.bx - c.ax, sz = c.bz - c.az;
+  const t = Math.max(0, Math.min(1, ((x - c.ax) * sx + (z - c.az) * sz) / (sx * sx + sz * sz || 1)));
+  return Math.hypot(x - c.ax - sx * t, z - c.az - sz * t);
 }
 
 /** Segments p-q and a-b cross: the parameter along p-q where they do, else -1. */
@@ -267,8 +311,12 @@ export class SimulationEngine {
   readonly activeDoors: Door[] = [];
   /** Lines controlled citizens may not cross while shut (addClosure). */
   readonly closures: Closure[] = [];
-  /** A controlled citizen's route was cut short at a shut closure, or a step into one refused. */
+  /** A controlled citizen came up against a shut closure (once per approach: at the end of a
+   *  route cut short there, or a step into it refused). A handler may grant a pass
+   *  (closure.pass); the cut-short route then goes on through. */
   public onBarred: ((c: Citizen, closure: Closure) => void) | null = null;
+  /** A controlled citizen completed a crossing on a pass (the pass is used up). */
+  public onPassed: ((c: Citizen, closure: Closure) => void) | null = null;
   private index = new Map<string, number>();
 
   private lastTriggeredBellHour: number = 9;
@@ -348,7 +396,7 @@ export class SimulationEngine {
         pts: null, wp: 0, script: [], sp: 0, scriptInside: false, queued: false, running: false, nextWander: 0,
         gaitPace: 1, stuck: 0, ghost: 0, replans: 0, noClip: false, lead: -1, followers: 0, paired: false, there: false,
         gate: null, qDoor: null, slot: null, inPts: null, inK: 0, inExit: false,
-        manual: false, wx: 0, wz: 0, pending: null,
+        manual: false, wx: 0, wz: 0, pending: null, run: false, beyond: null, barAt: null, toBed: false,
       });
       if (c.controlled) this.agents[i].pace = 1;
       this.index.set(c.id, i);
@@ -447,15 +495,20 @@ export class SimulationEngine {
 
   /** A line controlled citizens may not cross while it is shut (see Closure). */
   public addClosure(id: string, ax: number, az: number, bx: number, bz: number): Closure {
-    const c: Closure = { id, ax, az, bx, bz, shut: false, passes: 0 };
+    const c: Closure = { id, ax, az, bx, bz, shut: false, pass: null, barred: false };
     this.closures.push(c);
     return c;
   }
 
+  /** Sim hours since the start, unwrapped (never jumps back; setTime leaves it alone): the
+   *  clock closure passes run on. */
+  get clockHours(): number { return this.clock; }
+
   /**
    * Send a controlled citizen somewhere: a ground point (snapped to the nearest walkable
    * cell) or into a building through a door (the given one, else the one nearest the point).
-   * Returns false when there is no walkable place near the point.
+   * Returns false when there is no walkable place near the point or no grid route to it
+   * (controlled citizens never walk through walls).
    */
   public driveTo(id: string, t: DriveTarget): boolean {
     const i = this.indexOf(id);
@@ -464,22 +517,79 @@ export class SimulationEngine {
     let d: Dest;
     const b = t.building;
     if (b && b.doors.length) {
-      let door = t.door ?? null;
-      if (!door) {
-        let best = Infinity;
-        for (const dd of b.doors) {
-          const l = Math.hypot(dd.ax - t.x, dd.az - t.z);
-          if (l < best) { best = l; door = dd; }
-        }
-      }
-      d = { b, door, spot: null, x: door!.ax, z: door!.az, wander: 0, cx: door!.ax, cz: door!.az };
+      // The door on the side asked for, among those that can be reached.
+      const doors = [...b.doors].sort((p, q) => Math.hypot(p.ax - t.x, p.az - t.z) - Math.hypot(q.ax - t.x, q.az - t.z));
+      const door = (t.door ? [t.door] : doors).find((dd) => this.reachable(i, dd.ax, dd.az));
+      if (!door) return false;
+      d = { b, door, spot: null, x: door.ax, z: door.az, wander: 0, cx: door.ax, cz: door.az };
     } else {
       const cell = this.nav.nearestFree(t.x, t.z, 4);
       if (cell < 0) return false;
       const x = this.nav.cx(cell), z = this.nav.cz(cell);
+      if (!this.reachable(i, x, z)) return false;
       d = { b: null, door: null, spot: null, x, z, wander: 0, cx: x, cz: z };
     }
     this.applyDrive(i, d);
+    ag.run = !!t.run;
+    return true;
+  }
+
+  /** Where a citizen's walk starts: the door it will come out by when indoors. */
+  private walkFrom(i: number): [number, number] {
+    const ag = this.agents[i];
+    if (ag.phase === Phase.INSIDE && ag.inDoor) return [ag.inDoor.ax, ag.inDoor.az];
+    return [this.px[i], this.pz[i]];
+  }
+
+  /** A grid route links the citizen to (x, z) (the shut closures aside). */
+  private reachable(i: number, x: number, z: number): boolean {
+    const [fx, fz] = this.walkFrom(i);
+    if (Math.hypot(x - fx, z - fz) < 1.5 || this.nav.lineFree(fx, fz, x, z, 1)) return true;
+    return !!this.gridCore(fx, fz, x, z).core;
+  }
+
+  /** Grid route core between two points (cached), and the A* expansions spent on it. */
+  private gridCore(x: number, z: number, dx: number, dz: number): { core: Float32Array | undefined; spent: number } {
+    const a = this.nav.nearestFree(x, z, 6), b = this.nav.nearestFree(dx, dz, 6);
+    const key = a < 0 || b < 0 ? '' : `${Math.floor((a % this.nav.w) / 8)},${Math.floor(a / this.nav.w / 8)}|${b}`;
+    let core = key ? this.cache.get(key) : undefined;
+    let spent = 0;
+    if (core) {
+      this.cache.delete(key); this.cache.set(key, core);
+      this.stat.cacheHits++;
+    } else if (key) {
+      const r = this.nav.route(a, b);
+      if (r) {
+        spent = r.expanded;
+        core = r.pts;
+        this.cache.set(key, core);
+        if (this.cache.size > ROUTE_CACHE) this.cache.delete(this.cache.keys().next().value!);
+        this.stat.routes++;
+        this.stat.expanded += r.expanded;
+      }
+    }
+    return { core, spent };
+  }
+
+  /**
+   * A controlled citizen goes to bed: their own (bedNumber) in their home, walking home first
+   * when elsewhere; they lie there (state SLEEPING) until driven elsewhere. No sleep logic
+   * (time skip, saving) here: that is the game's (docs/rpg_plan.md M4).
+   */
+  public restInBed(id: string): boolean {
+    const i = this.indexOf(id);
+    const ag = this.agents[i];
+    if (!ag || !ag.c.controlled) return false;
+    const home = this.buildings.byParcel.get(ag.c.homeParcelId);
+    if (!home?.interior) return false;
+    if (ag.phase === Phase.INSIDE && ag.inB === home && !ag.inExit) {
+      ag.toBed = true;
+      ag.c.state = 'SLEEPING';
+      this.takeSlot(i, false);
+      return true;
+    }
+    if (!this.driveTo(id, { x: this.px[i], z: this.pz[i], building: home })) return false;
+    ag.toBed = true;
     return true;
   }
 
@@ -487,6 +597,9 @@ export class SimulationEngine {
     const ag = this.agents[i];
     ag.manual = false;
     ag.wx = 0; ag.wz = 0;
+    ag.beyond = null; ag.barAt = null;
+    ag.toBed = false;
+    if (ag.c.state === 'SLEEPING') ag.c.state = 'RESTING';
     // In a door leg: finish it first (scriptStep applies this when the leg ends).
     if (ag.phase === Phase.SCRIPT) { ag.pending = d; return; }
     ag.pending = null;
@@ -521,11 +634,7 @@ export class SimulationEngine {
       if (!ag.manual) return;
       ag.manual = false;
       ag.wx = 0; ag.wz = 0;
-      this.vx[i] = 0; this.vz[i] = 0;
-      const x = this.px[i], z = this.pz[i];
-      ag.dest = { b: null, door: null, spot: null, x, z, wander: 0, cx: x, cz: z };
-      this.setPhase(ag, Phase.IDLE);
-      ag.c.activityAnim = 'idle';
+      this.stopHere(i);
       return;
     }
     const s = Math.min(1, m) / m;
@@ -542,21 +651,27 @@ export class SimulationEngine {
     if (ag.heldSpot) { ag.heldSpot.taken--; ag.heldSpot = null; }
     this.dropPair(i);
     this.clearPose(ag.c);
+    if (ag.c.state === 'SLEEPING') ag.c.state = 'RESTING';
     ag.pending = null;
     ag.pts = null;
     ag.running = false;
+    ag.run = false;
+    ag.noClip = false;
+    ag.beyond = null; ag.barAt = null; ag.toBed = false;
     ag.manual = true;
     this.setPhase(ag, Phase.WALK);
   }
 
   /** A controlled citizen's phase name (IDLE, WALK, INSIDE, ...) and current destination. */
-  public controlState(id: string): { phase: string; manual: boolean; x: number; z: number; destX: number; destZ: number; inside: string | null } | null {
+  public controlState(id: string): ControlState | null {
     const i = this.indexOf(id);
     const ag = this.agents[i];
     if (!ag) return null;
     return { phase: PHASE_NAMES[ag.phase], manual: ag.manual, x: this.px[i], z: this.pz[i],
       destX: ag.dest?.x ?? this.px[i], destZ: ag.dest?.z ?? this.pz[i],
-      inside: ag.phase === Phase.INSIDE ? ag.inB?.parcelId ?? ag.inB?.name ?? '?' : null };
+      inside: ag.phase === Phase.INSIDE ? ag.inB?.parcelId ?? ag.inB?.name ?? '?' : null,
+      running: ag.running && ag.c.isMoving === true, noClip: ag.noClip,
+      state: ag.c.state ?? '', pose: ag.c.pose ?? null, slot: ag.slot?.kind ?? null };
   }
 
   /** Walking by hand: the wished velocity under avoidance, grid as walls. */
@@ -569,38 +684,86 @@ export class SimulationEngine {
     ag.c.targetX = this.px[i] + ag.wx; ag.c.targetZ = this.pz[i] + ag.wz;
   }
 
-  /** First shut closure (without a pass) the segment crosses, and where along it (0..1). */
+  /** A closure blocks: shut, and no pass (or the pass has run out). */
+  private closed(c: Closure): boolean {
+    if (c.pass && this.clock > c.pass.until) c.pass = null;
+    return c.shut && !c.pass;
+  }
+
+  /** First closed closure the segment crosses, and where along it (0..1). */
   private closureOn(ax: number, az: number, bx: number, bz: number): [Closure, number] | null {
     let best: Closure | null = null, bt = 2;
     for (const c of this.closures) {
-      if (!c.shut || c.passes > 0) continue;
+      if (!this.closed(c)) continue;
       const t = crossAt(ax, az, bx, bz, c.ax, c.az, c.bx, c.bz);
       if (t >= 0 && t < bt) { bt = t; best = c; }
     }
     return best ? [best, bt] : null;
   }
 
-  /** After a step: a controlled citizen that stepped across a shut closure is put back; one
-   *  with a pass uses it up. */
+  /**
+   * After a step: a controlled citizen that stepped across a closed closure is put back (and
+   * onBarred fires once per approach); one with a pass goes through, and has used it up once
+   * PASS_CLEAR m past the line on the far side (onPassed).
+   */
   private checkClosures(i: number): void {
     const ax = this.ox[i], az = this.oz[i], bx = this.px[i], bz = this.pz[i];
-    if (ax === bx && az === bz) return;
+    const ag = this.agents[i];
     for (const c of this.closures) {
-      if (!c.shut || crossAt(ax, az, bx, bz, c.ax, c.az, c.bx, c.bz) < 0) continue;
-      if (c.passes > 0) { c.passes--; continue; }
-      this.px[i] = ax; this.pz[i] = az;
-      this.vx[i] = 0; this.vz[i] = 0;
-      const ag = this.agents[i];
-      if (ag.phase === Phase.WALK && !ag.manual) {
-        // Walking a route through it (it shut on the way): stop here.
-        ag.pts = null;
-        ag.dest = { b: null, door: null, spot: null, x: ax, z: az, wander: 0, cx: ax, cz: az };
-        this.setPhase(ag, Phase.IDLE);
-        ag.c.activityAnim = 'idle';
+      const d = distToClosure(c, bx, bz);
+      if (c.barred && d > PASS_RESET) c.barred = false;
+      const closed = this.closed(c);
+      if (!closed && !c.pass) continue;
+      const crossed = (ax !== bx || az !== bz) && crossAt(ax, az, bx, bz, c.ax, c.az, c.bx, c.bz) >= 0;
+      if (crossed && closed) {
+        this.px[i] = ax; this.pz[i] = az;
+        this.vx[i] = 0; this.vz[i] = 0;
+        if (ag.phase === Phase.WALK && !ag.manual) {
+          // Walking a route through it (it shut on the way): stop here, go on if let through.
+          const on = ag.dest;
+          this.stopHere(i);
+          ag.beyond = on; ag.barAt = c;
+        }
+        this.bar(i, c);
+        return;
       }
-      this.onBarred?.(ag.c, c);
-      return;
+      const pass = c.pass;
+      if (!pass) continue;
+      if (crossed && !pass.from && c.shut) pass.from = sideOf(c, ax, az);
+      if (pass.from && sideOf(c, bx, bz) === -pass.from && d > PASS_CLEAR) {
+        c.pass = null;
+        this.onPassed?.(ag.c, c);
+      }
     }
+  }
+
+  /** Came up against a closed closure: onBarred, once per approach; if that granted a pass
+   *  and a route was cut short here, it goes on. */
+  private bar(i: number, c: Closure): void {
+    const ag = this.agents[i];
+    if (!c.barred) {
+      c.barred = true;
+      this.onBarred?.(ag.c, c);
+    }
+    const on = ag.beyond;
+    ag.beyond = null; ag.barAt = null;
+    if (on && !this.closed(c)) {
+      const run = ag.run;
+      this.applyDrive(i, on);
+      ag.run = run;
+    }
+  }
+
+  /** A controlled citizen stops where it stands (idle, destination here). */
+  private stopHere(i: number): void {
+    const ag = this.agents[i];
+    const x = this.px[i], z = this.pz[i];
+    ag.pts = null;
+    ag.dest = { b: null, door: null, spot: null, x, z, wander: 0, cx: x, cz: z };
+    this.vx[i] = 0; this.vz[i] = 0;
+    ag.running = false;
+    this.setPhase(ag, Phase.IDLE);
+    ag.c.activityAnim = 'idle';
   }
 
   /** A controlled citizen's route: cut short 0.8 m before the first shut closure on it. */
@@ -615,9 +778,10 @@ export class SimulationEngine {
       const x = ax + (bx - ax) * t, z = az + (bz - az) * t;
       const out = Array.from(pts.subarray(0, k));
       out.push(x, z);
+      // Up to the line; onBarred when there (arrive), and on through if let.
       const ag = this.agents[i];
+      ag.beyond = ag.dest; ag.barAt = hit[0];
       ag.dest = { b: null, door: null, spot: null, x, z, wander: 0, cx: x, cz: z };
-      this.onBarred?.(ag.c, hit[0]);
       return new Float32Array(out);
     }
     return pts;
@@ -981,6 +1145,12 @@ export class SimulationEngine {
     this.place(i, door.ix - door.nz * j, door.y, door.iz + door.nx * j);
     this.setPhase(ag, Phase.INSIDE);
     if (ag.dest?.b === b) this.reached(i);
+    if (ag.c.controlled) {
+      // The player's citizen home at night (or sent to bed): their own bed (pickSlot).
+      const h = this.simTimeHours;
+      const bed = b.parcelId === ag.c.homeParcelId && (ag.toBed || h >= 21 || h < 5);
+      ag.c.state = bed ? 'SLEEPING' : 'RESTING';
+    }
     if (b.interior) this.takeSlot(i, settle);
   }
 
@@ -1329,23 +1499,9 @@ export class SimulationEngine {
       pts = new Float32Array([x, z, d.x, d.z]);
       this.stat.straight++;
     } else {
-      const a = this.nav.nearestFree(x, z, 6), b = this.nav.nearestFree(d.x, d.z, 6);
-      const key = a < 0 || b < 0 ? '' : `${Math.floor((a % this.nav.w) / 8)},${Math.floor(a / this.nav.w / 8)}|${b}`;
-      let core = key ? this.cache.get(key) : undefined;
-      if (core) {
-        this.cache.delete(key); this.cache.set(key, core);
-        this.stat.cacheHits++;
-      } else if (key) {
-        const r = this.nav.route(a, b);
-        if (r) {
-          spent = r.expanded;
-          core = r.pts;
-          this.cache.set(key, core);
-          if (this.cache.size > ROUTE_CACHE) this.cache.delete(this.cache.keys().next().value!);
-          this.stat.routes++;
-          this.stat.expanded += r.expanded;
-        }
-      }
+      const g = this.gridCore(x, z, d.x, d.z);
+      const core = g.core;
+      spent = g.spent;
       if (core) {
         const out = [x, z];
         // Skip leading waypoints already behind us (cached routes start up to 4 m away).
@@ -1354,6 +1510,11 @@ export class SimulationEngine {
         for (; k < core.length; k++) out.push(core[k]);
         out.push(d.x, d.z);
         pts = new Float32Array(out);
+      } else if (ag.c.controlled) {
+        // The player's citizen never walks through walls: no route, no walk.
+        this.stat.failures++;
+        this.stopHere(i);
+        return spent;
       } else {
         pts = new Float32Array([x, z, d.x, d.z]);
         this.stat.failures++;
@@ -1374,7 +1535,8 @@ export class SimulationEngine {
     const realLeft = isFinite(due) ? Math.max(0, due - this.clock) / this.hoursPerSec : 1e9;
     const need = len / Math.max(realLeft, 1);
     const errand = c.guildRank === 'apprentice' ? 0.15 : 0.05;
-    ag.running = !c.controlled && len > 15 && (need > this.walkSpeed * ag.pace * ag.gaitPace * 1.15 || ag.rng() < errand);
+    ag.running = c.controlled ? ag.run && len > 3
+      : len > 15 && (need > this.walkSpeed * ag.pace * ag.gaitPace * 1.15 || ag.rng() < errand);
     this.setPhase(ag, Phase.WALK);
     return spent;
   }
@@ -1684,10 +1846,18 @@ export class SimulationEngine {
     let nx = x + vx * dt, nz = z + vz * dt;
     // The grid is a hard constraint, except where we stand on a blocked cell already (a door
     // facing a walled gap) or this leg has no grid route.
-    if (!ag.noClip && this.nav.isFree(x, z) && !this.nav.isFree(nx, nz)) {
-      if (this.nav.isFree(nx, z)) { nz = z; vz = 0; }
-      else if (this.nav.isFree(x, nz)) { nx = x; vx = 0; }
-      else { nx = x; nz = z; vx = 0; vz = 0; }
+    if (!ag.noClip && !this.nav.isFree(nx, nz)) {
+      if (this.nav.isFree(x, z)) {
+        if (this.nav.isFree(nx, z)) { nz = z; vz = 0; }
+        else if (this.nav.isFree(x, nz)) { nx = x; vx = 0; }
+        else { nx = x; nz = z; vx = 0; vz = 0; }
+      } else if (ag.c.controlled) {
+        // The player's citizen on a blocked cell (out of a door in a walled gap): only steps
+        // toward open ground, never deeper into the walls.
+        const f = this.nav.nearestFree(x, z, 3);
+        const fx = f >= 0 ? this.nav.cx(f) : x, fz = f >= 0 ? this.nav.cz(f) : z;
+        if (f < 0 || Math.hypot(nx - fx, nz - fz) >= Math.hypot(x - fx, z - fz)) { nx = x; nz = z; vx = 0; vz = 0; }
+      }
     }
     this.vx[i] = vx; this.vz[i] = vz;
     this.px[i] = nx; this.pz[i] = nz;
@@ -1705,7 +1875,10 @@ export class SimulationEngine {
       ag.stuck = 0;
       ag.replans++;
       this.stat.replans++;
-      if (ag.replans >= 2) ag.noClip = true;
+      if (ag.c.controlled) {
+        // Never through walls for the player's citizen: after a few tries, stop.
+        if (ag.replans >= 4) { this.stopHere(i); return; }
+      } else if (ag.replans >= 2) ag.noClip = true;
       this.requestRoute(i);
     }
   }
@@ -1739,6 +1912,11 @@ export class SimulationEngine {
       this.py[i] = d.spot.y;
       this.arriveSpot(ag, d.spot);
       this.reached(i);
+    } else if (ag.barAt) {
+      // At a shut closure the route was cut short at: ask (onBarred), on through if let.
+      this.stopHere(i);
+      this.bar(i, ag.barAt);
+      return;
     } else {
       this.setPhase(ag, Phase.IDLE);
       ag.c.activityAnim = 'idle';
@@ -1968,6 +2146,8 @@ export class SimulationEngine {
 
   /** Feet height on open ground: a quarry bench (ground patch), a bridge deck, the parcel's
    *  raised yard, else the street. */
+  public groundHeight(x: number, z: number): number { return this.groundAt(x, z); }
+
   private groundAt(x: number, z: number): number {
     if (this.nav.ground?.patches.length) {
       const g = this.nav.ground.heightAt(x, z);

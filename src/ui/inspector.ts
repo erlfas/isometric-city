@@ -1,10 +1,15 @@
 import type { Citizen, Parcel } from '../types';
 import { SimulationEngine } from '../engine/simulation';
-import { IsometricCamera } from '../engine/camera';
 
+/**
+ * The HUD (clock, bell, pause, fullscreen, the chronicle line) and the registry inspector.
+ * The inspector (needs, schedule, Track Citizen) is a developer tool: only the debug hash
+ * `inspect=` opens it (debug-hooks.ts); the player gets the citizen card (src/game/ui).
+ */
 export class UIController {
   private sim: SimulationEngine;
-  private camera: IsometricCamera;
+  /** Citizen tracked by the inspector's Track button (debug). */
+  private following: Citizen | null = null;
 
   // DOM elements
   private clockEl!: HTMLElement;
@@ -14,12 +19,10 @@ export class UIController {
   private inspectorContent!: HTMLElement;
   private eventTickerEl!: HTMLElement;
   private mobilePlayBtn: HTMLElement | null = null;
-  private mobileSheet: HTMLElement | null = null;
   public onFollowToggle?: (c: Citizen | null) => void;
 
-  constructor(sim: SimulationEngine, camera: IsometricCamera) {
+  constructor(sim: SimulationEngine) {
     this.sim = sim;
-    this.camera = camera;
     this.bindDOMElements();
     this.setupEventListeners();
   }
@@ -29,7 +32,6 @@ export class UIController {
     this.bellNameEl = document.getElementById('hud-bell-name')!;
     this.playPauseBtn = document.getElementById('btn-play-pause')!;
     this.mobilePlayBtn = document.getElementById('btn-mobile-play');
-    this.mobileSheet = document.getElementById('mobile-sheet');
     this.inspectorPanel = document.getElementById('inspector-panel')!;
     this.inspectorContent = document.getElementById('inspector-content')!;
     this.eventTickerEl = document.getElementById('event-ticker-text')!;
@@ -49,92 +51,9 @@ export class UIController {
     this.playPauseBtn.addEventListener('click', togglePlayHandler);
     this.mobilePlayBtn?.addEventListener('click', togglePlayHandler);
 
-    // Time Jump buttons
-    document.querySelectorAll('[data-jump-hour]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        const hour = parseFloat((e.currentTarget as HTMLElement).getAttribute('data-jump-hour') || '9');
-        this.sim.setTime(hour);
-        this.closeMobileSheet();
-      });
-    });
-
-    // Camera Rotation
-    document.getElementById('btn-rotate-cw')?.addEventListener('click', () => {
-      this.camera.rotateClockwise();
-      this.updateCompass();
-    });
-    document.getElementById('btn-rotate-ccw')?.addEventListener('click', () => {
-      this.camera.rotateCounterClockwise();
-      this.updateCompass();
-    });
-
-    // Camera Zoom
-    document.getElementById('btn-zoom-in')?.addEventListener('click', () => {
-      this.camera.zoomBy(1.25);
-    });
-    document.getElementById('btn-zoom-out')?.addEventListener('click', () => {
-      this.camera.zoomBy(0.8);
-    });
-
-    // Landmark Quick Jumps
-    document.querySelectorAll('[data-landmark]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        const landmark = (e.currentTarget as HTMLElement).getAttribute('data-landmark');
-        if (landmark === 'rynek') {
-          this.camera.smoothJumpTo(0, 0, 1.4);
-        } else if (landmark === 'krakow_gate') {
-          this.camera.smoothJumpTo(-160, -80, 1.5);
-        } else if (landmark === 'grodzka_gate') {
-          this.camera.smoothJumpTo(190, 20, 1.5);
-        } else if (landmark === 'castle') {
-          this.camera.smoothJumpTo(275, 85, 1.3);
-        } else if (landmark === 'workshop') {
-          this.camera.smoothJumpTo(-235, -120, 1.6);
-        }
-      });
-    });
-
     // Close Inspector
     document.getElementById('btn-close-inspector')?.addEventListener('click', () => {
       this.closeInspector();
-    });
-
-    // Toll Bell Manually
-    const tollBellHandler = () => {
-      this.sim.tollCivicBellManually();
-      this.closeMobileSheet();
-    };
-    document.getElementById('btn-toll-bell')?.addEventListener('click', tollBellHandler);
-    document.getElementById('btn-mobile-toll-bell')?.addEventListener('click', tollBellHandler);
-
-    // Mobile sheet openers
-    const sheetTitle = document.getElementById('sheet-title');
-    const secTime = document.getElementById('sheet-section-time');
-    const secLayers = document.getElementById('sheet-section-layers');
-
-    document.getElementById('btn-open-menu')?.addEventListener('click', () => {
-      if (this.mobileSheet) {
-        if (sheetTitle) sheetTitle.textContent = '⏱️ Time Controls';
-        if (secTime) secTime.style.display = 'flex';
-        if (secLayers) secLayers.style.display = 'none';
-        this.mobileSheet.classList.add('open');
-      }
-    });
-
-    document.getElementById('btn-open-layers')?.addEventListener('click', () => {
-      if (this.mobileSheet) {
-        if (sheetTitle) sheetTitle.textContent = '🗺️ Visualization Overlays';
-        if (secTime) secTime.style.display = 'none';
-        if (secLayers) secLayers.style.display = 'flex';
-        this.mobileSheet.classList.add('open');
-      }
-    });
-
-    document.getElementById('btn-close-sheet')?.addEventListener('click', () => {
-      this.closeMobileSheet();
-    });
-    document.getElementById('sheet-backdrop')?.addEventListener('click', () => {
-      this.closeMobileSheet();
     });
 
     // Fullscreen toggle for smartphones
@@ -145,18 +64,6 @@ export class UIController {
         document.exitFullscreen?.().catch(() => {});
       }
     });
-  }
-
-  public closeMobileSheet(): void {
-    this.mobileSheet?.classList.remove('open');
-  }
-
-  private updateCompass(): void {
-    const directions = ['SW (Kraków Rd)', 'NW (Czechówka Valley)', 'NE (Castle Hill)', 'SE (Bystrzyca)'];
-    const el = document.getElementById('compass-heading');
-    if (el) {
-      el.textContent = directions[this.camera.rotationQuadrant];
-    }
   }
 
   private shownClock = '';
@@ -173,13 +80,6 @@ export class UIController {
     const clock = `${hh}:${mm}`, bell = this.sim.currentBellInfo.name;
     if (clock !== this.shownClock) this.clockEl.textContent = this.shownClock = clock;
     if (bell !== this.shownBell) this.bellNameEl.textContent = this.shownBell = bell;
-
-    // Follow camera if an entity is tracked
-    if (this.camera.followingEntityId && this.sim.selectedCitizen) {
-      const c = this.sim.selectedCitizen;
-      this.camera.targetX = c.currentX ?? this.camera.targetX;
-      this.camera.targetZ = c.currentZ ?? this.camera.targetZ;
-    }
   }
 
   public showEventNotification(text: string): void {
@@ -196,7 +96,7 @@ export class UIController {
     this.sim.selectedCitizen = c;
     this.sim.selectedParcel = null;
 
-    const isFollowing = this.camera.followingEntityId === c.id;
+    const isFollowing = this.following === c;
 
     const homeP = this.sim.parcelMap.get(c.homeParcelId);
     const workP = this.sim.parcelMap.get(c.workParcelId);
@@ -272,15 +172,9 @@ export class UIController {
 
     // Follow toggle event
     document.getElementById('btn-follow-citizen')?.addEventListener('click', () => {
-      if (this.camera.followingEntityId === c.id) {
-        this.camera.stopFollowing();
-        this.onFollowToggle?.(null);
-        this.inspectCitizen(c);
-      } else {
-        this.camera.follow(c.id, c.currentX ?? 0, c.currentZ ?? 0);
-        this.onFollowToggle?.(c);
-        this.inspectCitizen(c);
-      }
+      this.following = this.following === c ? null : c;
+      this.onFollowToggle?.(this.following);
+      this.inspectCitizen(c);
     });
 
     // Link to parcels
@@ -299,8 +193,7 @@ export class UIController {
   public inspectParcel(p: Parcel): void {
     this.sim.selectedParcel = p;
     this.sim.selectedCitizen = null;
-    this.camera.stopFollowing();
-    this.onFollowToggle?.(null);
+    this.stopFollowing();
 
     const aging = p.aging;
     const sagMm = Math.round(aging.ridgeSag * 1000);
@@ -383,7 +276,12 @@ export class UIController {
     this.inspectorPanel.classList.remove('open');
     this.sim.selectedCitizen = null;
     this.sim.selectedParcel = null;
-    this.camera.stopFollowing();
+    this.stopFollowing();
+  }
+
+  private stopFollowing(): void {
+    if (!this.following) return;
+    this.following = null;
     this.onFollowToggle?.(null);
   }
 }

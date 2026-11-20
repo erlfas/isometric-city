@@ -111,6 +111,8 @@ const CUT_STOREY = 2.2;
 const PAN_HOLD = 3;
 /** How far a building between the camera and the followed citizen fades (1 = gone). */
 const OCCLUDER_FADE = 0.85;
+/** A town gate within this many metres of the focus citizen is never ghosted. */
+const GATE_SOLID = 30;
 /** Lit window glass at night (linear emissive, times nightFactor). */
 const WINDOW_GLOW = new THREE.Color(1.0, 0.55, 0.22).multiplyScalar(1.3);
 const FIRE_GLOW = new THREE.Color(1.0, 0.42, 0.1).multiplyScalar(1.6);
@@ -985,6 +987,8 @@ export class ThreeIsometricRenderer {
     const trade = (c.trade || '').toLowerCase();
     const rank = (c.guildRank || '').toLowerCase();
     const wealth = c.wealthClass || '';
+    // A fixed look (the hero, the story cast) names its kit.
+    if (c.look?.kit) return c.look.kit;
 
     // Quarry and ironworks (kit.trades in the kits sets the smelter's and digger's looks).
     if (trade.includes('quarryman')) return 'char_quarryman';
@@ -1005,7 +1009,6 @@ export class ThreeIsometricRenderer {
     if (trade.includes('stone') || trade.includes('mason') || trade.includes('quarry')) return 'char_stonemason';
     if (trade.includes('wood') || trade.includes('sawyer') || trade.includes('forester') || trade.includes('lumber')) return 'char_woodcutter';
     if (trade.includes('friar') || trade.includes('vicar') || trade.includes('priest') || trade.includes('monk') || trade.includes('cleric')) return 'char_friar';
-    if (trade.includes('scribe')) return 'char_merchant'; // until char_scribe (docs/rpg_plan.md M7)
     if (trade.includes('halberd') || trade.includes('guard') || trade.includes('watch') || trade.includes('soldier') || trade.includes('crossbow')) return 'char_guard';
     if (wealth === 'patrician' || trade.includes('merchant') || trade.includes('factor') || trade.includes('burgomaster') || rank.includes('merchant')) return 'char_merchant';
     if (c.gender === 'female') return 'char_townswoman';
@@ -1140,9 +1143,13 @@ export class ThreeIsometricRenderer {
       // through is in the way.
       const yaw = this.currentRotationAngle + Math.PI / 4, pitch = 0.615479;
       this.cutRay.direction.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
-      const bounds = this.statics.bounds;
+      const bounds = this.statics.bounds, pl = this.statics.placements;
+      const fx = o.x, fz = o.z;
       for (let i = 0; i < bounds.length; i++) {
         if (t.has(i)) continue;
+        // A town gate the focus is at stays solid: a shut gate must read as shut.
+        if (c && c === this.focusCitizen && pl[i].name.startsWith('gate_')
+          && Math.hypot(pl[i].x - fx, pl[i].z - fz) < GATE_SOLID) continue;
         const hit = this.cutRay.intersectBox(bounds[i], this.cutHit);
         if (hit && hit.distanceTo(this.cutRay.origin) < 60) t.set(i, { cutY: -1e4, fade: OCCLUDER_FADE });
       }
@@ -1151,14 +1158,20 @@ export class ThreeIsometricRenderer {
     this.cutaway.update(dt);
   }
 
-  /** Building whose bounds a screen point's ray hits first (tap to look inside). */
+  /** Placement dithered to a ghost now (between the camera and the focus). */
+  public isGhost(index: number): boolean {
+    return this.cutTargets.get(index)?.fade === OCCLUDER_FADE;
+  }
+
+  /** Building with a door whose bounds a screen point's ray hits first; ghosted ones (seen
+   *  through) are skipped. */
   public pickBuilding(screenX: number, screenY: number, buildings: readonly Building[]): Building | null {
     const rect = this.canvas.getBoundingClientRect();
     this.ndcVec.set(((screenX - rect.left) / rect.width) * 2 - 1, -((screenY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(this.ndcVec, this.camera);
     let best: Building | null = null, bestD = Infinity;
     for (const b of buildings) {
-      if (!b.doors.length) continue;
+      if (!b.doors.length || this.isGhost(b.index)) continue;
       const hit = this.raycaster.ray.intersectBox(this.statics.bounds[b.index], this.cutHit);
       if (!hit) continue;
       const dist = hit.distanceTo(this.raycaster.ray.origin);

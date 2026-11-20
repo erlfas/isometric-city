@@ -16,8 +16,14 @@ export interface TouchGestureCallbacks {
   onRotateStep?: (direction: 1 | -1) => void;
   onTap: (screenX: number, screenY: number) => void;
   onDoubleTap?: (screenX: number, screenY: number) => void;
+  /** One finger held still for LONG_PRESS ms (touch only); `onLongPressEnd` when lifted.
+   *  A long press is not also a tap. */
+  onLongPress?: (screenX: number, screenY: number) => void;
+  onLongPressEnd?: () => void;
   onInteractionStart?: () => void;
 }
+
+const LONG_PRESS = 500;
 
 interface PointerInfo {
   id: number;
@@ -46,6 +52,8 @@ export class TouchGestureManager {
   private lastTapX: number = 0;
   private lastTapY: number = 0;
   private hasMovedSignificant: boolean = false;
+  private pressTimer = 0;
+  private pressing = false;
 
   constructor(element: HTMLElement, callbacks: TouchGestureCallbacks) {
     this.element = element;
@@ -101,7 +109,16 @@ export class TouchGestureManager {
 
     if (this.activePointers.size === 1) {
       this.hasMovedSignificant = false;
+      if (e.pointerType === 'touch' && this.callbacks.onLongPress) {
+        const x = e.clientX, y = e.clientY;
+        this.pressTimer = window.setTimeout(() => {
+          if (this.hasMovedSignificant || this.activePointers.size !== 1) return;
+          this.pressing = true;
+          this.callbacks.onLongPress?.(x, y);
+        }, LONG_PRESS);
+      }
     } else if (this.activePointers.size === 2) {
+      this.endPress();
       const [p1, p2] = Array.from(this.activePointers.values());
       this.initialPinchDist = Math.hypot(p2.currentX - p1.currentX, p2.currentY - p1.currentY);
       this.prevPinchDist = this.initialPinchDist;
@@ -181,8 +198,10 @@ export class TouchGestureManager {
 
     const wasSingleFinger = this.activePointers.size === 1;
     this.activePointers.delete(e.pointerId);
+    const wasPress = this.pressing;
+    this.endPress();
 
-    if (wasSingleFinger && !this.hasMovedSignificant) {
+    if (wasSingleFinger && !this.hasMovedSignificant && !wasPress) {
       const now = performance.now();
       const distFromStart = Math.hypot(e.clientX - pointer.startX, e.clientY - pointer.startY);
       const duration = now - pointer.startTime;
@@ -216,5 +235,11 @@ export class TouchGestureManager {
 
   private onPointerCancel(e: PointerEvent): void {
     this.activePointers.delete(e.pointerId);
+    this.endPress();
+  }
+
+  private endPress(): void {
+    window.clearTimeout(this.pressTimer);
+    if (this.pressing) { this.pressing = false; this.callbacks.onLongPressEnd?.(); }
   }
 }
