@@ -66,7 +66,15 @@ Other dialogue decisions:
   - He dismounts at a gate, and the horse waits at a hitching post.
   - He can't talk to anyone from the saddle.
   - Riding makes the mill and the footbridge quicker to reach. No clue or puzzle needs a horse.
-- The stable's horses and crew are ambient: they give only the generic replies. The `follow=wagon` hash stays as a developer hash.
+- The stable's horses and crew are ambient: they give only the generic replies, except the stablemaster (below). The `follow=wagon` hash stays as a developer hash.
+
+**Riding (as built, stable plan M6, 2026-11-20; `src/game/riding.ts`).**
+- The stablemaster, Dobiesław Ruś, is a story speaker (`story/stablemaster.ink`, knot `stablemaster`): he lends the council's grey palfrey Siwek free (Ink `horse("lend")`; a groom saddles him at the yard post) and takes him back (`horse("return")`). Ink reads `horse_state` ("stable", "saddling", "out", "fetched").
+- A horse never passes a town gate, day or night: a ride to a point inside the walls stops short at the gate with a toast to get down and tie him at the gate's hitching post. The wicket question does not arise.
+- Talk from the saddle: the card's Talk gets Jan down first, then he walks up. Items in town are out of a horse's reach anyway.
+- Left at compline (Jan away) or for 6 sim hours, a groom leads him home; Jan must ask the stablemaster again (who has a word about it).
+- Keys: M gets up / down (D steers, so it could not), Shift / Ctrl change the gait; the phone has a riding bar.
+- Save (M4): `riding.state()` / `restore(s)` give the slot's `horse: { lent, mounted, x, z, heading, tiedTo?, fetched? }`; not wired yet.
 
 ### Defaults taken in this plan (change if wrong)
 

@@ -13,7 +13,8 @@
 //   7. ground-tied (grazing), remount; state() / restore() round trip mounted and dismounted
 //   8. left at compline, Jan away: a groom leads him home; the stablemaster has words and lends
 //      him again; left 6 h: fetched too; handed back in the dialogue
-//   9. real clicks (desktop): click the horse to mount, Shift, M; the phone (390x844, touch):
+//   9. real clicks (desktop): click the horse to mount, Shift, a click rides there (his own
+//      hoofbeats counted), M; the phone (390x844, touch):
 //      tap the horse, the HUD's buttons (44 px), tap Jan to get down, double-tap one gait faster
 // After each part: no clock hold, no camera override, no conversation, Jan not left carried.
 // Expected toasts and labels are read from story/lines.en.json.
