@@ -12,7 +12,7 @@ import type { Building, Door } from './building-anchors';
 import { Cutaway, type CutTarget } from './cutaway';
 import { InteriorProps, roomAt, roomCentre } from './interiors';
 import { parcelHash, parcelKind } from './parcel-kind';
-import { SHADOW_LAYER, StaticBatches, type PlacedModel, type Placement, type Tint } from './static-batches';
+import { SHADOW_LAYER, StaticBatches, type PlacedModel, type PlacedPart, type Placement, type Tint } from './static-batches';
 import { MillWheels, SHADOWLESS, paintPaths, vegetationTint } from './riverside';
 import { IndustryMachines } from './industry';
 import { EDGE_MASK_PX, GROUND_HALF, SKIRT, WorldEdge, extendRiver } from './world-edge';
@@ -606,6 +606,7 @@ export class ThreeIsometricRenderer {
       'monastery_cloister',
       'archery_yard',
       'interior_props',
+      'items',
       'char_baker',
       'char_tanner',
       'char_carpenter',
@@ -681,13 +682,30 @@ export class ThreeIsometricRenderer {
       }
       gltf.scene.name = name; // clones keep it: findInstances() looks placed models up by name
       this.models.set(name, gltf.scene);
+      // The story's items and hotspot props (build_assets.py build_items): one node per piece,
+      // each its own template ("item_I5", "spot_desk"). Small: they cast no shadow (no shadow
+      // caster mesh of their own), and share the town's materials, so their batches exist.
+      if (name === 'items') {
+        for (const node of [...gltf.scene.children]) {
+          node.traverse((o) => { o.castShadow = false; });
+          this.models.set(node.name, node as THREE.Group); // a Mesh when it has one material
+        }
+      }
     });
 
     this.isLoaded = true;
     console.log(`[ThreeRenderer] Successfully loaded ${this.models.size} 3D assets!`);
   }
 
-  public populateCityScene(plan: CityPlan): void {
+  /**
+   * `extras`: called once everything else is placed and before the batches are built, with a
+   * function placing one more loaded model (name, position, heading, uniform scale) that
+   * returns its placement index (-1 if the model is not loaded). The story game's items and
+   * hotspot props are placed so (src/game/hotspots.ts): drawn in the batches, hidden and shown
+   * with setPlacementVisible.
+   */
+  public populateCityScene(plan: CityPlan,
+    extras?: (place: (name: string, x: number, y: number, z: number, rotY?: number, scale?: number) => number) => void): void {
     if (!this.isLoaded) return;
 
     // 0. Paint street networks and terrain matching historical topography
@@ -973,6 +991,12 @@ export class ThreeIsometricRenderer {
       }
     }
 
+    extras?.((name, x, y, z, rotY = 0, s = 1) => {
+      const t = this.models.get(name);
+      if (!t) return -1;
+      this.put(t, x, y, z, rotY, s, s, s);
+      return this.statics.placements.length - 1;
+    });
     const batches = this.statics.build(this.scene);
     this.sceneTop = this.statics.bounds.reduce((top, b) => Math.max(top, b.max.y), 0) + 1;
     this.shadowDirty = true;
@@ -1618,6 +1642,22 @@ totalEmissiveRadiance += vec3(${g.r.toFixed(3)}, ${g.g.toFixed(3)}, ${g.b.toFixe
   /** Every placed model with its template and world matrix (navigation, building anchors). */
   public placedModels(): PlacedModel[] {
     return this.statics.placed;
+  }
+
+  /** Show or hide one placement (the batches and its shadow caster). */
+  public setPlacementVisible(i: number, visible: boolean): void {
+    this.statics.setPlacementVisible(i, visible);
+    this.shadowDirty = true;
+  }
+
+  /** World bounds of one placement. */
+  public placementBounds(i: number): THREE.Box3 | null {
+    return this.statics.bounds[i] ?? null;
+  }
+
+  /** One placement's parts (geometry, material, world matrix): outlines, the satchel's view. */
+  public placementParts(i: number): readonly PlacedPart[] {
+    return this.statics.partsOfPlacement(i);
   }
 
   /** World positions of every placed instance of a model, in placement order. */

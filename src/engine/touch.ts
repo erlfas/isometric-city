@@ -85,6 +85,8 @@ export class TouchGestureManager {
     if (e.target !== this.element && !this.element.contains(e.target as Node)) {
       return;
     }
+    // The right mouse button is not a tap or a drag: it looks (the story game's contextmenu).
+    if (e.pointerType === 'mouse' && e.button === 2) return;
 
     this.callbacks.onInteractionStart?.();
 

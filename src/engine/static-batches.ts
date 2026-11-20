@@ -114,7 +114,9 @@ export class StaticBatches {
     for (const part of this.partsOf(template)) {
       const got = tint?.(part.material);
       const material = got?.material ?? part.material;
-      const key = `${material.id}|${layout(part.geometry)}|${part.cast}|${part.receive}`;
+      // Not keyed by `cast`: the batches never cast (the casters below do), so a part that
+      // casts no shadow (fern, reeds, the story's small items) shares its material's batch.
+      const key = `${material.id}|${layout(part.geometry)}|${part.receive}`;
       let b = this.batches.get(key);
       if (!b) this.batches.set(key, (b = { material, cast: part.cast, receive: part.receive, geometries: [], instances: [] }));
       if (!b.geometries.includes(part.geometry)) b.geometries.push(part.geometry);

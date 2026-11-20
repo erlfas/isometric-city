@@ -694,6 +694,30 @@ export class SimulationEngine {
     this.stopHere(i);
   }
 
+  /** Put a controlled citizen down at a walkable point at once (outdoors), standing (tests: a
+   *  long walk skipped). False if it is indoors, in a door leg, or the point is not walkable. */
+  public placeControlled(id: string, x: number, z: number): boolean {
+    const i = this.indexOf(id);
+    const ag = this.agents[i];
+    if (!ag || !ag.c.controlled || ag.phase === Phase.INSIDE || ag.phase === Phase.SCRIPT) return false;
+    const cell = this.nav.nearestFree(x, z, 4);
+    if (cell < 0) return false;
+    this.px[i] = this.ox[i] = this.nav.cx(cell);
+    this.pz[i] = this.oz[i] = this.nav.cz(cell);
+    ag.c.currentX = this.px[i]; ag.c.currentZ = this.pz[i];
+    ag.manual = false; ag.wx = 0; ag.wz = 0; ag.pending = null;
+    this.stopHere(i);
+    return true;
+  }
+
+  /** Market spots (the town hall's and the Szmatruz's) within r m of (x, z) are no longer
+   *  handed out: something stands there now (the story's desk in the town hall's arcade). */
+  public withdrawMarketSpots(x: number, z: number, r: number): number {
+    const before = this.marketSpots.length;
+    this.marketSpots = this.marketSpots.filter((s) => Math.hypot(s.x - x, s.z - z) > r);
+    return before - this.marketSpots.length;
+  }
+
   /** A controlled citizen's phase name (IDLE, WALK, INSIDE, ...) and current destination. */
   public controlState(id: string): ControlState | null {
     const i = this.indexOf(id);

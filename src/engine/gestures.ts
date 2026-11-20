@@ -78,6 +78,32 @@ export const GESTURES: Record<string, Gesture> = {
     },
     turn: (t) => 2.0 * envelope(t, 2.6, 0.5),
   },
+  // Picking something up (the story's items, src/game/items-play.ts): bending from the hips
+  // to the ground, the right hand down to it and back; reaching across a table or a chest.
+  reach_ground: {
+    dur: 1.3,
+    pose(t, p, w) {
+      // lean > 0 bends forward at the hips; an arm's pitch is relative to the body (< 0
+      // forward), so with the body bent the hand hangs straight down to the ground at ~+0.6
+      const k = envelope(t, 1.3, 0.45);
+      p.lean = mix(p.lean, 0.85 * k, w);
+      p.armR = mix(p.armR, 0.55 * k, w);
+      p.armL = mix(p.armL, 0.4 * k, w);
+      p.headPitch = mix(p.headPitch, 0.35, w);
+      p.headYaw = mix(p.headYaw, 0, w);
+      p.bob = mix(p.bob, -0.06 * k, w);
+    },
+  },
+  reach_table: {
+    dur: 1.0,
+    pose(t, p, w) {
+      const k = envelope(t, 1.0, 0.35);
+      p.lean = mix(p.lean, 0.3 * k, w);
+      p.armR = mix(p.armR, -0.95 * k, w);
+      p.headPitch = mix(p.headPitch, 0.3, w);
+      p.headYaw = mix(p.headYaw, 0, w);
+    },
+  },
 };
 
 /** The gesture's pose over p for a citizen standing still (citizen-crowd.ts). */

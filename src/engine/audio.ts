@@ -261,8 +261,31 @@ export class Soundscape {
     this.inDialogue = on;
     const ctx = this.ctx;
     if (!ctx) return;
-    this.townBus.gain.setTargetAtTime(on ? DIALOGUE_DUCK : 1, ctx.currentTime, 0.1);
+    this.townBus.gain.setTargetAtTime(this.inDialogue || this.inSatchel ? DIALOGUE_DUCK : 1, ctx.currentTime, 0.1);
     if (!on) this.stopVoice();
+  }
+
+  private inSatchel = false;
+
+  /** The satchel opens or closes (src/game/items-play.ts): the town ducks as for a conversation
+   *  (both may be open at once: "Show him something..."). */
+  public setSatchel(on: boolean): void {
+    this.inSatchel = on;
+    const ctx = this.ctx;
+    if (!ctx) return;
+    this.townBus.gain.setTargetAtTime(this.inDialogue || this.inSatchel ? DIALOGUE_DUCK : 1, ctx.currentTime, 0.1);
+  }
+
+  /** The items' sounds, not positioned: something taken (coins and keys jingle, the rest
+   *  rustles), the satchel's flap, a lock or a thing used. */
+  public itemSound(kind: 'take' | 'take_metal' | 'flap' | 'use'): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.01;
+    if (kind === 'take_metal') R.jingle(ctx, this.uiBus, t, 0.12);
+    else if (kind === 'take') R.straw(ctx, this.uiBus, t, this.noise, 0.25);
+    else if (kind === 'flap') R.pageTurn(ctx, this.uiBus, t, this.noise, 0.22);
+    else R.knock(ctx, this.uiBus, t, this.noise, 420, 0.5);
   }
 
   /** A page turned: one per dialogue line. */
@@ -410,6 +433,7 @@ export class Soundscape {
       muted: this.isMuted,
       music: this.musicOn,
       dialogue: this.inDialogue,
+      satchel: this.inSatchel,
       townGain: this.townBus ? +this.townBus.gain.value.toFixed(3) : null,
       musicPlaying: !!this.musicEl && !this.musicEl.paused,
       musicTime: this.musicEl?.currentTime ?? 0,
@@ -441,7 +465,7 @@ export class Soundscape {
     // The town (every positioned sound, the beds and their reverb) on one bus, which the
     // dialogue ducks; the music and the dialogue's own sounds (uiBus) go round it.
     this.townBus = ctx.createGain();
-    this.townBus.gain.value = this.inDialogue ? DIALOGUE_DUCK : 1;
+    this.townBus.gain.value = this.inDialogue || this.inSatchel ? DIALOGUE_DUCK : 1;
     this.townBus.connect(master);
     this.uiBus = ctx.createGain();
     this.uiBus.gain.value = 0.9;
