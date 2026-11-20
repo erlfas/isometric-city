@@ -40,7 +40,10 @@ import { roomCentre } from './engine/interiors';
  * window.__lublin: { renderer, sim, audio, ready, snapTo(x,z,zoom?,q?), find(model), stats(), game }
  *   game: Jan and the gates (GameDebug below): jan(), walkTo(x,z,run?), enter(parcel|model,n),
  *         steer(dx,dz), restInBed(), openWicket(gateId,until?), gateState(), toast(), card(),
- *         tap(sx,sy,run?), screenOf(x,z)
+ *         tap(sx,sy,run?), screenOf(x,z); conversations: talk(id,now?), choose(n), advance(),
+ *         close(), dialogue(), opening(), storyVar(name) (scripts/dialogue_check.mjs)
+ *   #opening                        play the new game's opening (E1 at the wagon) even with
+ *                                    other parameters; any other hash skips it (M1's start)
  *   audio.debugState(): context state, music, crowd level, audible workshops
  * Read any of it from a script: node scripts/probe.mjs "<hash>" "__lublin.stats()"
  * `ready` turns true after the first frame with the scene populated.
@@ -72,6 +75,21 @@ export interface GameDebug {
   tap(sx: number, sy: number, run?: boolean): void;
   /** Screen point of a ground point. */
   screenOf(x: number, z: number): { x: number; y: number };
+  /** Talk to a citizen (id) or a story speaker (speakers.json id, e.g. watch_day): Jan walks
+   *  up and the conversation opens (src/game/conversation.ts); now = open it where they stand. */
+  talk(id: string, now?: boolean): boolean;
+  /** Pick choice n (1-based, as numbered on the panel). */
+  choose(n: number): boolean;
+  /** Go on to the next line (click / Space). */
+  advance(): void;
+  /** End the conversation (Esc). */
+  close(): void;
+  /** The conversation: state, partner, knot, current line id, choices (n, id, text), history. */
+  dialogue(): ReturnType<import('./game/conversation').Conversation['debugState']>;
+  /** The opening (E1): phase and the warden's citizen id. */
+  opening(): { phase: string; warden: string | null };
+  /** An Ink variable (e.g. e1_done, letter_shown). */
+  storyVar(name: string): unknown;
 }
 
 export interface DebugExtras {

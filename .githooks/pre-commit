@@ -1,5 +1,5 @@
 #!/bin/sh
-# Pre-commit guardrail: typecheck + model/texture checks.
+# Pre-commit guardrail: typecheck, story lint, model/texture checks.
 # Enable once per clone:  git config core.hooksPath .githooks
 set -e
 
@@ -22,6 +22,9 @@ fi
 echo "pre-commit: tsc --noEmit (npm run check)"
 # Call tsc via node: the npm shim needs bash, which Git for Windows' minimal sh may lack.
 node node_modules/typescript/bin/tsc --noEmit
+
+echo "pre-commit: story_lint"
+node scripts/story_lint.mjs
 
 if [ -n "$PY" ]; then
   echo "pre-commit: check_models"

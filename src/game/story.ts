@@ -1,0 +1,135 @@
+import { Story } from 'inkjs';
+import type { Citizen } from '../types';
+
+/**
+ * The story's Ink (story/*.ink compiled to /story/main.json by scripts/build_story.mjs), run by
+ * inkjs (docs/rpg_plan.md section 2). Ink outputs only line ids (src/game/lines.ts holds the
+ * text); tags carry the speaker, gestures and controls hints.
+ *
+ * - Shared variables: `day`, `hour` (kept current by the game), story flags as Ink VARs.
+ * - External functions: give_item / take_item / has_item (the satchel: a set of item ids
+ *   until M3), add_clue (a set until M4's journal), set_flag / has_flag (flags the game's
+ *   events read, M5), gesture (played on the speaker, like the tag).
+ * - Entry points: one knot per story speaker (speakers.json `knot`), entered by the citizen
+ *   cast as that speaker (`cast`); `ambient(group, period)` for everyone else;
+ *   `show_something(who)` for the standing "Show him something..." option, run in its own
+ *   flow so the conversation's choices are still there afterwards.
+ */
+export interface StoryLine {
+  id: string;
+  /** From a `# speaker:` tag; else the line's own speaker (lines.en.json). */
+  speaker: string | null;
+  gesture: { name: string; at: string | null } | null;
+  hint: string | null;
+}
+
+export type AmbientGroup = 'guard' | 'merchant' | 'clergy' | 'craft' | 'food' | 'labour' | 'stable';
+
+/** Which generic replies a citizen gives (story/ambient.ink), by trade. */
+export function ambientGroup(c: Citizen): AmbientGroup {
+  const t = (c.trade || '').toLowerCase();
+  if (/halberdier|watch|guard/.test(t)) return 'guard';
+  if (/groom|farrier|stablemaster|hay boy|saddler|postilion/.test(t)) return 'stable';
+  if (/merchant|factor/.test(t)) return 'merchant';
+  if (/friar|vicar|priest|brother|monk/.test(t)) return 'clergy';
+  if (/baker|brewer|butcher|miller/.test(t)) return 'food';
+  if (/quarry|woodcutter|bog|collier|smelter|carter|laborer|labourer/.test(t)) return 'labour';
+  return 'craft';
+}
+
+/** Part of the day for the generic replies. */
+export function period(hour: number): 'morning' | 'afternoon' | 'evening' {
+  return hour >= 5 && hour < 12 ? 'morning' : hour >= 12 && hour < 17 ? 'afternoon' : 'evening';
+}
+
+export class GameStory {
+  readonly story: Story;
+  /** Citizen id -> story speaker id (speakers.json), for those cast in the story. */
+  readonly cast = new Map<string, string>();
+  readonly flags = new Set<string>();
+  /** The satchel until M3: Jan starts with his letter of appointment, Mikołaj's letter, a few groschen. */
+  readonly items = new Set<string>(['I1', 'I2', 'I13']);
+  readonly clues = new Set<string>();
+  /** `gesture(name)` called from Ink (the tag is the usual way). */
+  onGesture: ((name: string) => void) | null = null;
+  onFlag: ((name: string) => void) | null = null;
+
+  constructor(json: unknown) {
+    const s = new Story(json as string);
+    s.allowExternalFunctionFallbacks = true;
+    s.BindExternalFunction('give_item', (id: string) => { this.items.add(id); }, false);
+    s.BindExternalFunction('take_item', (id: string) => { this.items.delete(id); }, false);
+    s.BindExternalFunction('has_item', (id: string) => this.items.has(id), true);
+    s.BindExternalFunction('add_clue', (id: string) => { this.clues.add(id); }, false);
+    s.BindExternalFunction('set_flag', (name: string) => { this.flags.add(name); this.onFlag?.(name); }, false);
+    s.BindExternalFunction('has_flag', (name: string) => this.flags.has(name), true);
+    s.BindExternalFunction('gesture', (name: string) => { this.onGesture?.(name); }, false);
+    this.story = s;
+  }
+
+  static async load(url = '/story/main.json'): Promise<GameStory> {
+    const json = await fetch(url).then((r) => r.json());
+    return new GameStory(json);
+  }
+
+  setClock(day: number, hour: number): void {
+    this.story.variablesState['day'] = day;
+    this.story.variablesState['hour'] = Math.round(hour * 100) / 100;
+  }
+
+  /** An Ink variable (debug and checks). */
+  variable(name: string): unknown { return this.story.variablesState[name]; }
+
+  /** Start a conversation at a knot (with arguments for `ambient`). */
+  begin(knot: string, args: (string | number)[] = []): void {
+    this.story.ChoosePathString(knot, true, args);
+  }
+
+  /** The next line, or null when the story waits for a choice or has ended. */
+  next(): StoryLine | null {
+    const s = this.story;
+    while (s.canContinue) {
+      const id = (s.Continue() ?? '').trim();
+      if (!id) continue; // a blank (an empty gather or a function call's newline)
+      return parseLine(id, s.currentTags ?? []);
+    }
+    return null;
+  }
+
+  /** The choices now offered: their index and label id. */
+  get choices(): { index: number; id: string }[] {
+    return this.story.currentChoices.map((c) => ({ index: c.index, id: c.text.trim() }));
+  }
+
+  choose(index: number): void { this.story.ChooseChoiceIndex(index); }
+
+  /** Nothing more to say and nothing to choose. */
+  get ended(): boolean { return !this.story.canContinue && this.story.currentChoices.length === 0; }
+
+  /** Run a knot to its end in a separate flow and return its lines (the conversation's own
+   *  flow, with its choices, is untouched). */
+  aside(knot: string, args: (string | number)[] = []): StoryLine[] {
+    const s = this.story;
+    s.SwitchFlow('aside');
+    s.ChoosePathString(knot, true, args);
+    const out: StoryLine[] = [];
+    for (let l = this.next(); l; l = this.next()) out.push(l);
+    s.SwitchToDefaultFlow();
+    return out;
+  }
+}
+
+function parseLine(id: string, tags: string[]): StoryLine {
+  const line: StoryLine = { id, speaker: null, gesture: null, hint: null };
+  for (const t of tags) {
+    const i = t.indexOf(':');
+    const key = (i < 0 ? t : t.slice(0, i)).trim(), val = i < 0 ? '' : t.slice(i + 1).trim();
+    if (key === 'speaker') line.speaker = val;
+    else if (key === 'hint') line.hint = val;
+    else if (key === 'gesture') {
+      const [name, at] = val.split('@');
+      line.gesture = { name, at: at ?? null };
+    }
+  }
+  return line;
+}

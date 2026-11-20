@@ -1,0 +1,71 @@
+[
+  {
+    "id": "jan",
+    "name": "Jan of Sandomierz",
+    "trade": "Scribe",
+    "voiceDescription": "Not voiced (docs/rpg_plan.md section 1). If ever cast: a man of about 25, Prague-educated, quiet and dry, a light Polish accent; observant rather than warm."
+  },
+  {
+    "id": "watch_day",
+    "name": "Mszczuj",
+    "trade": "Gate warden, Kraków Gate (day watch)",
+    "knot": "watch_day",
+    "voiceDescription": "A man in his late forties, a townsman-soldier. Gruff, slow and deliberate, used to being obeyed at his gate; warms by a degree once satisfied. Polish accent, low voice."
+  },
+  {
+    "id": "ambient",
+    "name": "",
+    "trade": "",
+    "ambient": true,
+    "voiceDescription": "Any townsperson repeating town talk (rumours). Lowered, confiding tone. One neutral adult voice; the game shows the name and trade of whoever says it."
+  },
+  {
+    "id": "ambient_guard",
+    "name": "",
+    "trade": "",
+    "ambient": true,
+    "voiceDescription": "A town halberdier on watch: plain-spoken, a little weary, a soldier's bluntness. Adult man."
+  },
+  {
+    "id": "ambient_merchant",
+    "name": "",
+    "trade": "",
+    "ambient": true,
+    "voiceDescription": "A travelling merchant (Hanseatic, Hungarian, Ruthenian or a royal factor): worldly, brisk, faintly foreign accent in Polish. Adult man."
+  },
+  {
+    "id": "ambient_clergy",
+    "name": "",
+    "trade": "",
+    "ambient": true,
+    "voiceDescription": "A Dominican friar or collegiate vicar: calm, measured, gently ironic, used to preaching. Adult man."
+  },
+  {
+    "id": "ambient_craft",
+    "name": "",
+    "trade": "",
+    "ambient": true,
+    "voiceDescription": "A guild craftsman or craftswoman at work: busy, practical, proud of the trade. Adult; either sex (the game picks by citizen)."
+  },
+  {
+    "id": "ambient_food",
+    "name": "",
+    "trade": "",
+    "ambient": true,
+    "voiceDescription": "A baker, brewer or butcher selling at the window: loud enough to carry, cheerful under strain. Adult; either sex."
+  },
+  {
+    "id": "ambient_labour",
+    "name": "",
+    "trade": "",
+    "ambient": true,
+    "voiceDescription": "A labourer from outside the walls (quarry, woods, bog-ore, charcoal, carting): tired, rough, earthy. Adult man."
+  },
+  {
+    "id": "ambient_stable",
+    "name": "",
+    "trade": "",
+    "ambient": true,
+    "voiceDescription": "One of the town stable's crew (groom, hay boy, farrier, postilion): brisk, horse-minded, unbothered by visitors. Young man to middle-aged."
+  }
+]

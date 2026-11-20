@@ -1033,3 +1033,157 @@ button.active {
   pointer-events: none;
   box-shadow: 0 3px 12px rgba(0, 0, 0, 0.55);
 }
+
+/* Conversation (src/game/ui/dialogue-panel.ts) */
+body.in-dialogue #nav-panel,
+body.in-dialogue #touch-hint { display: none !important; }
+.dlg-dim {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.5s ease;
+  background: radial-gradient(ellipse 34vmax 28vmax at var(--fx, 50%) var(--fy, 40%),
+    rgba(10, 7, 4, 0) 0%, rgba(10, 7, 4, 0) 45%, rgba(10, 7, 4, 0.42) 100%);
+}
+.dlg-dim.open { opacity: 1; }
+.dlg {
+  position: absolute;
+  left: 50%;
+  bottom: 46px;
+  z-index: 40;
+  width: min(780px, calc(100vw - 24px));
+  transform: translate(-50%, 16px);
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 14px 40px 14px 14px;
+  background: var(--panel-bg);
+  border: 1px solid var(--gold-dark);
+  border-radius: 8px;
+  box-shadow: 0 6px 28px rgba(0, 0, 0, 0.7);
+  color: var(--text-main);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.3s ease, transform 0.3s ease, visibility 0s linear 0.3s;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+.dlg.open {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+.dlg.choosing { cursor: default; }
+.dlg-portrait {
+  flex: 0 0 auto;
+  width: 104px;
+  height: 104px;
+  border: 1px solid var(--gold-dark);
+  border-radius: 6px;
+  background: #2a2017;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.6);
+}
+.dlg-portrait img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dlg-initial {
+  font-family: var(--font-serif);
+  font-size: 40px;
+  font-weight: 700;
+  color: var(--gold-dark);
+}
+.dlg-body { flex: 1 1 auto; min-width: 0; }
+.dlg-who { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.dlg-name {
+  font-family: var(--font-serif);
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--gold-light);
+}
+.dlg-trade { font-size: 12px; color: var(--text-muted); }
+.dlg-text {
+  /* a book face, not Cinzel: its capitals tire the eye over whole sentences */
+  font-family: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
+  font-size: 17px;
+  line-height: 1.45;
+  color: #f3e6c4;
+  min-height: 2.9em;
+}
+.dlg-text.turn { animation: dlg-turn 0.28s ease-out; }
+@keyframes dlg-turn {
+  from { opacity: 0; transform: translateX(-6px); }
+  to { opacity: 1; transform: none; }
+}
+.dlg-choices { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.dlg-choices li {
+  display: flex;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--panel-border);
+  border-radius: 4px;
+  background: #2a2017;
+  color: var(--gold-light);
+  font-size: 14px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+.dlg-choices li:hover { background: #3a2c1e; border-color: var(--gold-dark); }
+.dlg-num { color: var(--gold-primary); font-weight: 700; min-width: 1.4em; }
+.dlg-hint {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+.dlg-close {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+.dlg-next {
+  position: absolute;
+  right: 14px;
+  bottom: 10px;
+  color: var(--gold-primary);
+  font-size: 16px;
+  animation: dlg-pulse 1.2s ease-in-out infinite;
+}
+@keyframes dlg-pulse { 50% { opacity: 0.35; } }
+.game-fade {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  background: #000;
+  pointer-events: none;
+  transition: opacity 1.4s ease;
+}
+@media (max-width: 768px), (max-height: 520px) and (orientation: landscape) {
+  .dlg {
+    bottom: 32px;
+    width: calc(100vw - 12px);
+    gap: 10px;
+    padding: 10px 34px 10px 10px;
+  }
+  .dlg-portrait { width: 64px; height: 64px; }
+  .dlg-initial { font-size: 28px; }
+  .dlg-text { font-size: 14px; line-height: 1.4; min-height: 2.8em; }
+  .dlg-choices li { font-size: 13px; padding: 7px 8px; }
+  .dlg-hint { font-size: 11px; }
+}

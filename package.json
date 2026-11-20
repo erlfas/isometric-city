@@ -4,11 +4,13 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/build_story.mjs && vite",
     "check": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "build": "tsc && vite build",
-    "preview": "vite preview"
+    "build": "node scripts/build_story.mjs && tsc && vite build",
+    "preview": "vite preview",
+    "story": "node scripts/build_story.mjs",
+    "story:lint": "node scripts/story_lint.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.56.1",
@@ -17,6 +19,7 @@
   },
   "dependencies": {
     "@types/three": "^0.187.0",
+    "inkjs": "2.4.0",
     "three": "^0.187.0"
   }
 }

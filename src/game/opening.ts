@@ -1,0 +1,166 @@
+import type { Citizen } from '../types';
+import type { SimulationEngine } from '../engine/simulation';
+import type { ThreeIsometricRenderer } from '../engine/three-renderer';
+import type { Wagon } from '../engine/wagon';
+import { SPAWN_QUADRANT, type Player } from './player';
+import type { Conversation } from './conversation';
+import type { GameStory } from './story';
+
+/**
+ * E1, the opening (docs/story/case_drowned_scribe.md section 6; docs/rpg_plan.md "Arrival and
+ * riding"). A new game starts at 10:00 on day 1, the moment the travelling wagon (wagon.ts)
+ * halts outside the Kraków Gate: departing 8:30, it reaches its stand there exactly 90 sim
+ * minutes later (track tArrive) and waits until 10:40. Rather than carrying Jan as a passenger
+ * and climbing him down (the wagon's riders are its own), the game fades in with Jan standing
+ * by the wagon's step, as the other travellers get down: the clock is set to 10:00 (`setTime`
+ * puts the wagon at its stand from the clock; controlled Jan keeps the place given to him).
+ *
+ * Then Jan's first thought shows, and the day warden of the gate (the day-shift guard posted
+ * at gate_krakow, cast as `watch_day`, "Mszczuj") walks over and questions him: the dialogue
+ * tutorial (story/watch_day.ink). If Jan walks off first, the warden follows him to where he
+ * stops; clicking the warden and Talk starts the same conversation.
+ */
+export const OPENING_HOUR = 10;
+/** First view's zoom on an upright phone (main.ts): Jan and the gate tower both in view. */
+export const OPENING_PHONE_ZOOM = 42;
+/** Jan stands this far from the wagon's step, toward the gate (m). */
+const BY_STEP = 1.6;
+const FADE_S = 1.4;
+/** Seconds after the fade before the warden sets off. */
+const HAIL_AT = 2.2;
+
+export type OpeningPhase = 'fade' | 'wait' | 'hail' | 'talking' | 'done';
+
+export class Opening {
+  phase: OpeningPhase = 'fade';
+  warden: Citizen | null = null;
+  private t = 0;
+  private resummon = 0;
+  private wardenIdx = -1;
+  private fadeEl: HTMLDivElement | null = null;
+  /** Jan's first thought (a line id) and the controls hint after the questioning. */
+  onToast: ((lineId: string) => void) | null = null;
+
+  private sim: SimulationEngine;
+  private renderer: ThreeIsometricRenderer;
+  private player: Player;
+  private conversation: Conversation;
+  private story: GameStory;
+
+  constructor(d: { sim: SimulationEngine; renderer: ThreeIsometricRenderer; player: Player;
+    conversation: Conversation; story: GameStory }) {
+    this.sim = d.sim; this.renderer = d.renderer; this.player = d.player;
+    this.conversation = d.conversation; this.story = d.story;
+  }
+
+  /** The day warden of the Kraków Gate: cast and named (before the first frame). */
+  castWarden(): Citizen | null {
+    const sim = this.sim, minds = sim.life.minds;
+    let k = sim.citizens.findIndex((_c, i) => minds[i]?.role === 'guard_day' && minds[i]?.gate === 'gate_krakow');
+    if (k < 0) {
+      // any day guard, the nearest the gate
+      let best = Infinity;
+      sim.citizens.forEach((c, i) => {
+        if (minds[i]?.role !== 'guard_day') return;
+        const d = Math.hypot((c.currentX ?? 0) + 160, (c.currentZ ?? 0) + 80);
+        if (d < best) { best = d; k = i; }
+      });
+    }
+    if (k < 0) return null;
+    const w = sim.citizens[k];
+    w.name = 'Mszczuj';
+    this.story.cast.set(w.id, 'watch_day');
+    this.warden = w;
+    this.wardenIdx = k;
+    return w;
+  }
+
+  /** New game: Jan by the halted wagon at 10:00, the screen black (fades in). */
+  start(wagon: Wagon, app: HTMLElement): number {
+    const jan = this.player.jan;
+    this.sim.setTime(OPENING_HOUR);
+    wagon.update(OPENING_HOUR); // at its stand now (its position is a function of the clock)
+    const st = wagon.stats();
+    const step = st.step ?? [-185.25, -77.25];
+    // The view of M1's start (SPAWN_QUADRANT: along the barbican, no house between the camera
+    // and the road). Jan stands out from the wagon's side facing that camera, as far out as
+    // the step, so the wagon is behind him, not between.
+    const q = SPAWN_QUADRANT;
+    const yaw = (q * Math.PI) / 2 + Math.PI / 4;
+    let ax = step[0] - st.x, az = step[1] - st.z;
+    const off = Math.hypot(ax, az) || 1;
+    ax /= off; az /= off;
+    if (ax * Math.sin(yaw) + az * Math.cos(yaw) < 0) { ax = -ax; az = -az; }
+    const x = st.x + ax * (off + BY_STEP), z = st.z + az * (off + BY_STEP);
+    const cell = this.sim.nav.nearestFree(x, z, 4);
+    jan.currentX = cell >= 0 ? this.sim.nav.cx(cell) : x;
+    jan.currentZ = cell >= 0 ? this.sim.nav.cz(cell) : z;
+    this.sim.setTime(OPENING_HOUR); // seats Jan where he now stands
+    const fade = document.createElement('div');
+    fade.className = 'game-fade';
+    app.appendChild(fade);
+    this.fadeEl = fade;
+    requestAnimationFrame(() => requestAnimationFrame(() => { fade.style.opacity = '0'; }));
+    this.phase = 'fade';
+    this.t = 0;
+    return q;
+  }
+
+  /** Per frame, after the simulation step. */
+  update(dt: number): void {
+    if (this.phase === 'done') return;
+    this.t += dt;
+    const conv = this.conversation, w = this.warden;
+    if (this.phase === 'fade' && this.t > FADE_S * 0.6) {
+      this.fadeEl?.remove();
+      this.fadeEl = null;
+      this.phase = 'wait';
+      this.onToast?.('jan.e1.arrive.01');
+    }
+    if (!w) { if (this.phase !== 'fade') this.phase = 'done'; return; }
+    if (this.story.flags.has('e1_done')) { this.finish(); return; }
+    // the player talked to him first (card), or the questioning is under way
+    if (conv.active && conv.partner === w) { this.phase = 'talking'; return; }
+    if (this.phase === 'talking') {
+      // Esc before the end: the warden stays where he is; the player may talk to him again
+      this.finish();
+      return;
+    }
+    if (conv.active) return;
+    if (this.phase === 'wait' && this.t > FADE_S + HAIL_AT) {
+      this.phase = 'hail';
+      this.callWarden();
+    }
+    if (this.phase === 'hail') {
+      const jan = this.player.jan;
+      const d = Math.hypot((w.currentX ?? 0) - (jan.currentX ?? 0), (w.currentZ ?? 0) - (jan.currentZ ?? 0));
+      const janIdle = this.sim.controlState(jan.id)?.phase === 'IDLE';
+      if (this.sim.waiting(this.wardenIdx) && d < 2.6 && janIdle) {
+        conv.openWith(w, true);
+        this.phase = 'talking';
+        return;
+      }
+      // Jan walked off: follow him once he stops
+      this.resummon -= dt;
+      if (this.resummon <= 0 && janIdle && d > 2.6 && this.sim.waiting(this.wardenIdx)) this.callWarden();
+    }
+  }
+
+  /** Warden to a spot beside Jan, across the screen from him (the pair side by side in view). */
+  private callWarden(): void {
+    const i = this.wardenIdx, jan = this.player.jan;
+    const yaw = this.renderer.currentRotationAngle + Math.PI / 4;
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    let x = (jan.currentX ?? 0) + rx * 1.3, z = (jan.currentZ ?? 0) + rz * 1.3;
+    if (!this.sim.nav.isFree(x, z)) { x = (jan.currentX ?? 0) - rx * 1.3; z = (jan.currentZ ?? 0) - rz * 1.3; }
+    this.sim.unsummon(i);
+    this.sim.summon(i, x, z, this.sim.simClock + 0.05, 'Questioning a traveller at the gate', 'PATROLLING');
+    this.resummon = 3;
+  }
+
+  private finish(): void {
+    if (this.wardenIdx >= 0 && !this.conversation.active) this.sim.unsummon(this.wardenIdx);
+    this.phase = 'done';
+    this.onToast?.('hint.talk');
+  }
+}

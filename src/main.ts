@@ -23,6 +23,12 @@ import { Interact } from './game/interact';
 import { CitizenCard } from './game/ui/citizen-card';
 import { Toast } from './game/ui/toast';
 import { GroundRing } from './game/ground-ring';
+import { Lines } from './game/lines';
+import { GameStory } from './game/story';
+import { Portraits } from './game/portraits';
+import { DialoguePanel } from './game/ui/dialogue-panel';
+import { Conversation } from './game/conversation';
+import { Opening, OPENING_PHONE_ZOOM } from './game/opening';
 import type { GameDebug } from './debug-hooks';
 
 async function bootstrap() {
@@ -34,6 +40,13 @@ async function bootstrap() {
     throw new Error(`Failed to load city_plan.json: ${response.statusText}`);
   }
   const plan: CityPlan = await response.json();
+  // The story (compiled Ink) and every line of text it shows (scripts/build_story.mjs).
+  const [story, lines] = await Promise.all([GameStory.load(), Lines.load()]);
+  // A new game opens at the wagon (E1, src/game/opening.ts). Developer views (any debug hash,
+  // debug-hooks.ts) skip it and keep M1's start, so screenshots and perf runs are as before;
+  // `#opening` (with other parameters or alone) forces it.
+  const hashParams = new URLSearchParams(location.hash.slice(1));
+  const playOpening = !import.meta.env.DEV || location.hash.length <= 1 || hashParams.has('opening');
 
   // 2. Setup Canvases
   const webglCanvas = document.getElementById('webgl-canvas') as HTMLCanvasElement;
@@ -99,6 +112,28 @@ async function bootstrap() {
   const wagon = new Wagon(threeRenderer.scene, plan, buildings, sim, horses);
   // The stable's crew: who takes which spot and stall (stable-crew.ts).
   const stableCrew = new StableCrew(sim, buildings, horses, wagon);
+  // Conversations (src/game/conversation.ts): the panel, portraits, staging.
+  const app = document.getElementById('app') ?? document.body;
+  const panel = new DialoguePanel(app);
+  const portraits = new Portraits(threeRenderer);
+  const conversation = new Conversation({ sim, renderer: threeRenderer, audio, player, story, lines, panel, portraits });
+  const townHall = plan.civicLandmarks.find((l) => l.id === 'town_hall');
+  conversation.places = { town_hall: { x: townHall?.x ?? 0, z: townHall?.z ?? 0 } };
+  const opening = new Opening({ sim, renderer: threeRenderer, player, conversation, story });
+  opening.castWarden();
+  if (playOpening) {
+    // Jan by the halted wagon at 10:00, day 1.
+    const q = opening.start(wagon, app);
+    const gate = plan.defense.perimeterPoints.find((p) => p.id === 'gate_krakow') ?? { x: -160, z: -80 };
+    if (window.innerWidth < window.innerHeight) {
+      // A phone held upright: the view is narrow, so look from between Jan and the gate (the
+      // camera is free until he moves or the warden's questioning frames the two).
+      threeRenderer.snapTo((player.x + gate.x) / 2, (player.z + gate.z) / 2, OPENING_PHONE_ZOOM, q);
+    } else {
+      threeRenderer.snapTo(player.x, player.z, SPAWN_ZOOM, q);
+      threeRenderer.recentre();
+    }
+  } else opening.phase = 'done';
   horses.onHoof = (x, z, vel) => audio.hoof(x, z, vel);
   const listener: Listener = {
     x: 0, z: 0, zoom: 40,
@@ -109,17 +144,22 @@ async function bootstrap() {
   // only by the debug hash `inspect=` (debug-hooks.ts). The player gets the citizen card.
   const ui = new UIController(sim);
   ui.onFollowToggle = (c) => { threeRenderer.followingCitizen = c; };
-  const app = document.getElementById('app') ?? document.body;
   const card = new CitizenCard(app);
   const toast = new Toast(player.jan, app);
   const interact = new Interact(sim, threeRenderer, player, card);
+  // Talk: Jan walks up to them (they wait) and the conversation opens (conversation.ts).
   card.onTalk = (c) => {
-    // Conversations come in M2 (docs/rpg_plan.md).
-    console.log(`[game] talk to ${c.name} (${c.id}): dialogue arrives in M2`);
     card.hide();
+    audio.init();
+    conversation.talkTo(c);
   };
-  // A shut gate: the watch opens the wicket for the scribe (gates.ts; M2 asks the guard).
-  gates.onToast = (text) => toast.show(text);
+  // Toasts over Jan are line ids (story/lines.en.json).
+  const say = (id: string) => toast.show(lines.text(id));
+  conversation.onToast = say;
+  opening.onToast = say;
+  // A shut gate: the watch opens the wicket for the scribe (gates.ts; a toast until the
+  // night watch's dialogue).
+  gates.onToast = say;
 
   // The bells ring (the HUD shows which); no chronicle line for each.
   sim.onBellToll = (_bellName: string, hour: number) => audio.tollHour(hour);
@@ -198,6 +238,7 @@ async function bootstrap() {
   // walk to a point. Shift+click, or the second tap of a double-tap / double-click, runs.
   function handleSelection(screenX: number, screenY: number, run = false) {
     audio.init();
+    if (conversation.open) { conversation.advance(); return; } // a tap on the town goes on too
     interact.tap(screenX, screenY, lastPointer !== 'mouse', run || shiftDown);
   }
   let lastPointer = 'mouse', shiftDown = false;
@@ -292,6 +333,8 @@ async function bootstrap() {
   const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD']);
   window.addEventListener('keydown', (e) => {
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+    // A conversation takes Space, 1-9 and Esc, and nothing else acts meanwhile.
+    if (conversation.key(e)) { e.preventDefault(); return; }
     const panStep = window.innerHeight * 0.15; // screen pixels
     if (MOVE_KEYS.has(e.code)) { player.key(e.code, true); return; }
     if (e.key === 'ArrowUp') threeRenderer.panBy(0, -panStep);
@@ -347,6 +390,9 @@ async function bootstrap() {
     gates.update();
     sim.update(dt);
     interact.update();
+    // The opening (E1) and the conversation's staging: facing, loops, the framing camera.
+    opening.update(dt);
+    conversation.update(dt);
 
     // 2. Update Three.js camera & lighting
     threeRenderer.updateCamera(dt);
@@ -376,7 +422,7 @@ async function bootstrap() {
     threeRenderer.updateCitizens(sim.citizens, dt);
     // Jan's ring while he is drawn (outdoors, or in the cutaway); the walk target's.
     const jan = player.jan, zoom = threeRenderer.zoom;
-    janRing.set(jan.hidden ? null : { x: jan.currentX ?? 0, y: jan.y ?? 0, z: jan.currentZ ?? 0 }, zoom, 1.8);
+    janRing.set(jan.hidden || conversation.open ? null : { x: jan.currentX ?? 0, y: jan.y ?? 0, z: jan.currentZ ?? 0 }, zoom, 1.8);
     const t = interact.target;
     targetRing.set(t ? { x: t.x, y: sim.groundHeight(t.x, t.z), z: t.z } : null, zoom, 1.1);
     for (const c of shownInside) c.hidden = true;
@@ -409,6 +455,7 @@ async function bootstrap() {
 
     // 3. Render 3D Scene with PCF soft shadows
     threeRenderer.render();
+    conversation.afterRender(); // portraits, drawn from this frame's poses
 
     // 4. Render 2.5D Speech Bubbles and Hover Prompt on Overlay Canvas
     renderOverlayUI(overlayCtx, threeRenderer);
@@ -502,6 +549,20 @@ async function bootstrap() {
       card: () => card.citizen?.id ?? null,
       tap: (sx, sy, run = false) => interact.tap(sx, sy, false, run),
       screenOf: (x, z) => { const p = threeRenderer.worldToScreen(x, sim.groundHeight(x, z), z); return { x: p.x, y: p.y }; },
+      talk: (id, now = false) => {
+        // a citizen id, or a story speaker id (the citizen cast as them)
+        const cid = [...story.cast].find(([, s]) => s === id)?.[0] ?? id;
+        const c = sim.citizens.find((x) => x.id === cid);
+        if (!c) return false;
+        if (now) { conversation.openWith(c); return conversation.open; }
+        return conversation.talkTo(c);
+      },
+      choose: (n) => conversation.choose(n),
+      advance: () => conversation.advance(),
+      close: () => conversation.close(),
+      dialogue: () => conversation.debugState(),
+      opening: () => ({ phase: opening.phase, warden: opening.warden?.id ?? null }),
+      storyVar: (name) => story.variable(name),
     };
     installDebugHooks(threeRenderer, sim, audio, { inspect: (c) => ui.inspectCitizen(c), game });
     installBirdDebug(birds, threeRenderer.camera, (x, z, zoom) => threeRenderer.snapTo(x, z, zoom));

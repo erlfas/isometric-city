@@ -1,0 +1,21 @@
+// The Scribe of Lublin: the story's branching (docs/rpg_plan.md section 1, "Dialogue").
+//
+// HARD RULE: Ink never holds spoken or displayed text. Every output line and every choice
+// label is a line id from story/lines.en.json (speaker, text, voice there). scripts/story_lint.mjs
+// fails on raw text, unknown ids and unused ids.
+//
+// Tags on a line:
+//   # speaker:<id>          who says it, when not the line's own speaker (story/speakers.json)
+//   # gesture:<name>[@place] the speaker plays a one-off gesture: nod, shrug, cross, point,
+//                           turn_away; point@<place> turns to point at a named place first
+//   # hint:<line id>        a controls hint shown under the line (the tutorial)
+//
+// Entry points (src/game/story.ts): one knot per story speaker (speakers.json "knot"),
+// `ambient(group, period)` for everyone else, `show_something(who)` for the standing
+// "Show him something..." option (run in its own flow, so the conversation's choices stay).
+
+INCLUDE shared.ink
+INCLUDE watch_day.ink
+INCLUDE ambient.ink
+
+-> DONE

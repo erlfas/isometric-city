@@ -38,6 +38,9 @@ export class Toast {
     const c = this.who;
     const p = renderer.worldToScreen(c.currentX ?? 0, (c.y ?? 0) + 2.4, c.currentZ ?? 0);
     this.el.style.opacity = String(Math.min(1, this.left / 0.6));
-    this.el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -100%)`;
+    // kept on screen when he stands near its edge (a narrow phone)
+    const half = this.el.offsetWidth / 2 + 6;
+    const x = Math.min(window.innerWidth - half, Math.max(half, p.x));
+    this.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(p.y)}px) translate(-50%, -100%)`;
   }
 }

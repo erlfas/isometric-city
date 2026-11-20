@@ -29,3 +29,7 @@ texture_sources/
 # Python bytecode
 __pycache__/
 .claude/worktrees/
+
+# Story build output (scripts/build_story.mjs) and voice batches (scripts/voice_export.mjs)
+public/story/
+voice_export/

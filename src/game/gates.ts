@@ -19,7 +19,8 @@ export const MATINS = 5;
 const HALF = 8;
 /** Sim hours a wicket stays open for the scribe (1 sim h = 1 real min). */
 export const WICKET_HOURS = 1;
-export const WICKET_LINE = 'The watch checks your letter and opens the wicket.';
+/** Line id (story/lines.en.json) of the toast when the watch opens the wicket. */
+export const WICKET_LINE = 'gate.wicket.open';
 
 export const GATE_NAMES: Record<string, string> = {
   gate_krakow: 'the Kraków Gate',
@@ -35,8 +36,8 @@ export class Gates {
   /** Jan came up against a shut gate. Default (until M2's dialogue with the watch): the
    *  wicket opens straight away, with a toast. Replace to ask the guard instead. */
   request: (gateId: string) => void;
-  /** A short message to show near Jan. */
-  onToast: ((text: string) => void) | null = null;
+  /** A short message to show near Jan: a line id (src/game/lines.ts looks up its text). */
+  onToast: ((lineId: string) => void) | null = null;
   /** Jan went through a wicket (the pass is used up). */
   onPassed: ((gateId: string) => void) | null = null;
 
