@@ -6239,6 +6239,300 @@ def build_interior_props(mats):
     print(f"Exported: {filepath} ({os.path.getsize(filepath):,} bytes)")
 
 
+# -------------------------------------------------------------
+# Story items (RPG M3, docs/rpg_plan.md): the case's items I1-I18 (docs/story/case_drowned_scribe.md
+# section 8), one node per item ("item_I1", ...), plus the fixed hotspot props the tutorial uses
+# ("spot_desk", "spot_chest", "spot_chest_open", "spot_register"). Every node stands on its base
+# at the origin, real size; the runtime places them through the static batches (src/game/
+# hotspots.ts, story/items.json, items a little enlarged to be seen), turns them in the satchel
+# and renders their icons. Only materials the town already has (same names and values), so the
+# batches they join exist already: no new draw calls.
+# -------------------------------------------------------------
+def build_items(mats):
+    clear_scene()
+    mat_list = [
+        mats["flour_sack_cloth"],   # 0  parchment, linen
+        mats["dye_madder"],         # 1  red sealing wax
+        mats["timber_dark"],        # 2
+        mats["timber_plank"],       # 3
+        mats["iron_wrought"],       # 4
+        mats["iron_steel"],         # 5  silver, steel
+        mats["gold_sign"],          # 6  gold
+        mats["hide_leather"],       # 7
+        create_mat("Rope", (0.42, 0.34, 0.22), roughness=0.95),   # 8 cord, thread, string
+        create_mat("OxHorn", (0.80, 0.74, 0.60), roughness=0.6),  # 9 horn
+        mats["glass_dark"],         # 10
+        mats["bread_golden"],       # 11
+        mats["cloth_madder"],       # 12 scarlet broadcloth
+        create_mat("RiverStone", (0.30, 0.30, 0.29), roughness=0.92),  # 13 lead
+        mats["wood_end_grain"],     # 14 beads
+        mats["plaster_white"],      # 15 candle wax
+        mats["soot_black"],         # 16
+        mats["hide_raw"],           # 17 water-stained paper
+        mats["tannin_water"],       # 18 stain, ink
+        mats["pottery_terracotta"], # 19
+    ]
+    PAPER, WAX, DARK, PLANK, IRON, STEEL, GOLD, LEATHER, CORD, HORN, GLASS, BREAD, SCARLET, LEAD, BEAD, CANDLE, SOOT, STAINED, INK, CLAY = range(20)
+    V = Vector
+
+    def ring(bm, c, r, tube, axis=(0, 0, 1), segs=12, mat=IRON):
+        """A torus of straight segments: centre c, radius r, around `axis`."""
+        a = V(axis).normalized()
+        ref = V((1, 0, 0)) if abs(a.x) < 0.9 else V((0, 1, 0))
+        u = a.cross(ref).normalized()
+        w = a.cross(u)
+        pts = [V(c) + (u * math.cos(2 * math.pi * i / segs) + w * math.sin(2 * math.pi * i / segs)) * r for i in range(segs)]
+        for i in range(segs):
+            add_timber_beam(bm, pts[i], pts[(i + 1) % segs], width=tube, depth=tube, mat_idx=mat)
+
+    def seal(bm, x, y, z, r=0.022, mat=WAX):
+        _ws_cyl(bm, (x, y, z), (x, y, z + 0.006), r, segs=10, mat=mat)
+        _ws_cyl(bm, (x, y, z + 0.006), (x, y, z + 0.009), r * 0.6, segs=8, mat=mat)
+
+    def key(bm, x, y, z, length=0.11, rot=0.0, mat=IRON):
+        """A lying key: bow ring, shaft, bit, along the direction rot (radians) in the ground plane."""
+        d = V((math.cos(rot), math.sin(rot), 0.0))
+        s = V((-d.y, d.x, 0.0))
+        p = V((x, y, z + 0.006))
+        ring(bm, p, 0.018, 0.007, axis=(0, 0, 1), segs=8, mat=mat)
+        add_timber_beam(bm, p + d * 0.018, p + d * length, width=0.008, depth=0.008, mat_idx=mat)
+        add_timber_beam(bm, p + d * (length - 0.02) + s * 0.002, p + d * (length - 0.02) + s * 0.022, width=0.016, depth=0.006, mat_idx=mat)
+        add_timber_beam(bm, p + d * (length - 0.004), p + d * (length - 0.004) + s * 0.016, width=0.008, depth=0.006, mat_idx=mat)
+
+    def coin(bm, x, y, z, r, mat, tilt=0.0):
+        _ws_cyl(bm, (x, y, z), (x + tilt * 0.3, y, z + 0.0025), r, segs=10, mat=mat)
+
+    # ---- the items (I1-I18) ----
+    def i1(bm):  # letter of appointment: folded parchment, the wojt's seal on a ribbon
+        add_box(bm, 0.0, 0.0, 0.005, 0.22, 0.15, 0.01, mat_idx=PAPER)
+        add_box(bm, 0.0, -0.025, 0.0105, 0.22, 0.004, 0.001, mat_idx=STAINED)        # the fold
+        add_box(bm, 0.0, 0.0, 0.011, 0.025, 0.2, 0.002, mat_idx=SCARLET)            # ribbon
+        add_box(bm, 0.0, -0.11, 0.003, 0.02, 0.07, 0.002, mat_idx=SCARLET)          # its tail
+        seal(bm, 0.0, -0.13, 0.002, r=0.026)
+
+    def i2(bm):  # Mikolaj's letter: smaller, tied with string, a broken brown seal
+        add_box(bm, 0.0, 0.0, 0.004, 0.17, 0.11, 0.008, mat_idx=PAPER)
+        add_box(bm, 0.03, 0.0, 0.009, 0.004, 0.115, 0.002, mat_idx=CORD)
+        add_box(bm, 0.0, 0.0, 0.009, 0.175, 0.004, 0.002, mat_idx=CORD)
+        seal(bm, -0.035, 0.01, 0.008, r=0.016, mat=DARK)
+        add_box(bm, -0.05, 0.02, 0.0085, 0.012, 0.01, 0.003, mat_idx=DARK)          # a broken flake
+        for k in range(3):                                                         # lines of a hand
+            add_box(bm, 0.025, 0.035 - k * 0.012, 0.0085, 0.07, 0.003, 0.0006, mat_idx=INK)
+
+    def i3(bm):  # spectacles: two riveted horn rims with lenses, a pin through the joint
+        for sx in (-0.03, 0.03):
+            ring(bm, (sx, 0.0, 0.024), 0.022, 0.006, axis=(0, 1, 0), segs=12, mat=HORN)
+            _ws_cyl(bm, (sx, -0.002, 0.024), (sx, 0.002, 0.024), 0.019, segs=12, mat=GLASS)
+            add_timber_beam(bm, V((sx, 0.0, 0.002)), V((sx * 0.4, 0.0, 0.003)), width=0.006, depth=0.004, mat_idx=HORN)  # handles
+        add_timber_beam(bm, V((-0.008, 0.0, 0.003)), V((0.0, 0.0, 0.03)), width=0.008, depth=0.006, mat_idx=HORN)
+        add_timber_beam(bm, V((0.008, 0.0, 0.003)), V((0.0, 0.0, 0.03)), width=0.008, depth=0.006, mat_idx=HORN)
+        _ws_cyl(bm, (0.0, -0.006, 0.006), (0.0, 0.006, 0.006), 0.004, segs=6, mat=IRON)  # the rivet
+
+    def i4(bm):  # broken lantern: iron cage, horn panes (one gone), cone top, bent ring
+        h, r = 0.24, 0.075
+        _ws_cyl(bm, (0, 0, 0.0), (0, 0, 0.02), r + 0.01, segs=8, mat=IRON)
+        for k in range(4):
+            a = k * math.pi / 2 + math.pi / 4
+            add_timber_beam(bm, V((math.cos(a) * r, math.sin(a) * r, 0.02)), V((math.cos(a) * r, math.sin(a) * r, h)),
+                            width=0.01, depth=0.01, mat_idx=IRON)
+        for k in range(3):                                                         # three panes left
+            a = k * math.pi / 2
+            add_box(bm, math.cos(a) * r * 0.72, math.sin(a) * r * 0.72, h * 0.5, 0.004 + abs(math.sin(a)) * 0.09,
+                    0.004 + abs(math.cos(a)) * 0.09, h * 0.8, mat_idx=HORN)
+        _ws_lathe(bm, 0, 0, h, [(r + 0.01, 0.0), (0.03, 0.07), (0.012, 0.09)], 8, IRON)
+        ring(bm, (0.0, 0.0, h + 0.12), 0.03, 0.008, axis=(1, 0.3, 0), segs=8, mat=IRON)
+        _ws_cyl(bm, (0, 0, 0.02), (0, 0, 0.06), 0.012, segs=6, mat=CANDLE)          # a candle stub
+
+    def i5(bm):  # register keys: two big keys on an iron ring, a leather tag
+        ring(bm, (0.0, 0.0, 0.006), 0.035, 0.008, segs=12)
+        key(bm, 0.035, 0.0, 0.0, length=0.13, rot=0.25)
+        key(bm, 0.025, -0.025, 0.0, length=0.12, rot=-0.6)
+        add_box(bm, -0.05, 0.02, 0.004, 0.04, 0.03, 0.006, mat_idx=LEATHER)
+
+    def i6(bm):  # wax tablet and stylus: a wooden frame, dark wax, scratched lines; a bronze stylus
+        add_box(bm, 0.0, 0.0, 0.008, 0.16, 0.11, 0.016, mat_idx=PLANK)
+        add_box(bm, 0.0, 0.0, 0.0165, 0.13, 0.08, 0.002, mat_idx=SOOT)
+        for k in range(3):
+            add_box(bm, -0.01, 0.025 - k * 0.018, 0.018, 0.08 - k * 0.02, 0.003, 0.0008, mat_idx=CANDLE)
+        add_timber_beam(bm, V((-0.07, -0.07, 0.006)), V((0.08, -0.06, 0.006)), width=0.006, depth=0.006, mat_idx=STEEL)
+        add_box(bm, -0.074, -0.0702, 0.006, 0.008, 0.012, 0.004, mat_idx=STEEL)    # the flat end, for smoothing
+
+    def i7(bm):  # Mikolaj's purse: a leather pouch, drawstring, flap
+        _ws_lathe(bm, 0, 0, 0.0, [(0.04, 0.0), (0.065, 0.025), (0.06, 0.06), (0.03, 0.085), (0.035, 0.095)], 10, LEATHER)
+        ring(bm, (0.0, 0.0, 0.085), 0.034, 0.006, segs=10, mat=CORD)
+        add_timber_beam(bm, V((0.03, 0.0, 0.085)), V((0.09, 0.02, 0.01)), width=0.005, depth=0.005, mat_idx=CORD)
+
+    def i8(bm):  # wet sealed note: small, crumpled flat, stained, the wax still whole
+        add_box(bm, 0.0, 0.0, 0.004, 0.12, 0.08, 0.008, mat_idx=STAINED)
+        add_box(bm, 0.02, 0.01, 0.0085, 0.06, 0.04, 0.001, mat_idx=INK)            # the water mark
+        add_box(bm, -0.01, -0.015, 0.0082, 0.05, 0.03, 0.001, mat_idx=PAPER)
+        seal(bm, -0.03, 0.0, 0.008, r=0.016)
+
+    def i9(bm):  # scarlet broadcloth thread: a few long fibres, looped
+        pts = [V((-0.05, 0.0, 0.002)), V((-0.02, 0.02, 0.003)), V((0.01, 0.0, 0.002)), V((0.03, -0.02, 0.003)),
+               V((0.05, 0.005, 0.002)), V((0.02, 0.025, 0.003)), V((-0.01, 0.015, 0.002))]
+        for a, b in zip(pts, pts[1:]):
+            add_timber_beam(bm, a, b, width=0.004, depth=0.004, mat_idx=SCARLET)
+        add_box(bm, 0.0, -0.005, 0.0015, 0.015, 0.012, 0.003, mat_idx=SCARLET)      # a tuft of the weave
+
+    def i10(bm):  # lead seal proof: a grey disc with the mark raised on it (a kettle over a cross)
+        _ws_cyl(bm, (0, 0, 0.0), (0, 0, 0.008), 0.032, segs=14, mat=LEAD)
+        add_box(bm, 0.0, -0.008, 0.009, 0.004, 0.03, 0.002, mat_idx=LEAD)
+        add_box(bm, 0.0, -0.012, 0.009, 0.02, 0.004, 0.002, mat_idx=LEAD)
+        _ws_lathe(bm, 0.0, 0.012, 0.008, [(0.009, 0.0), (0.013, 0.002), (0.011, 0.004)], 8, LEAD)
+        ring(bm, (0.0, 0.0, 0.009), 0.027, 0.002, segs=14, mat=LEAD)
+
+    def i11(bm):  # the sealed packet: three leaves sewn into linen, cross-tied, sealed
+        add_box(bm, 0.0, 0.0, 0.018, 0.2, 0.15, 0.036, mat_idx=PAPER)
+        add_box(bm, 0.0, 0.0, 0.0365, 0.006, 0.152, 0.002, mat_idx=CORD)
+        add_box(bm, 0.0, 0.0, 0.0365, 0.202, 0.006, 0.002, mat_idx=CORD)
+        for k in range(7):                                                         # the stitching round the edge
+            add_box(bm, -0.09 + k * 0.03, 0.073, 0.037, 0.012, 0.003, 0.0015, mat_idx=CORD)
+        seal(bm, 0.0, 0.0, 0.037, r=0.024)
+
+    def i12(bm):  # Hungarian gold florin (and the lily on it)
+        coin(bm, 0.0, 0.0, 0.0, 0.012, GOLD)
+        add_box(bm, 0.0, 0.0, 0.0028, 0.003, 0.012, 0.0008, mat_idx=GOLD)
+        add_box(bm, 0.0, 0.002, 0.0028, 0.009, 0.003, 0.0008, mat_idx=GOLD)
+
+    def i13(bm):  # a few groschen, knotted in a scrap of linen that came undone
+        add_box(bm, 0.0, 0.0, 0.002, 0.11, 0.09, 0.004, mat_idx=PAPER)
+        for k in range(3):
+            coin(bm, -0.01, 0.0, 0.004 + k * 0.0026, 0.014, STEEL)
+        coin(bm, 0.03, 0.022, 0.004, 0.014, STEEL)
+        coin(bm, 0.07, -0.02, 0.0, 0.014, STEEL)                                   # one rolled off
+        add_beehive_dome(bm, -0.045, 0.03, 0.004, 0.018, 0.015, segs_u=6, segs_v=2, mat_idx=PAPER)  # the knot
+
+    def i14(bm):  # candle in a clay dish
+        _ws_lathe(bm, 0, 0, 0.0, [(0.035, 0.0), (0.05, 0.012), (0.052, 0.02)], 10, CLAY)
+        _ws_cyl(bm, (0, 0, 0.01), (0, 0, 0.15), 0.017, segs=8, mat=CANDLE)
+        add_box(bm, 0.012, 0.0, 0.11, 0.008, 0.01, 0.04, mat_idx=CANDLE)           # a drip
+        add_box(bm, 0.0, 0.0, 0.158, 0.003, 0.003, 0.016, mat_idx=SOOT)            # the wick
+
+    def i15(bm):  # the miller's pole-hook: a long ash pole with an iron hook
+        add_timber_beam(bm, V((0.0, -1.1, 0.025)), V((0.0, 1.05, 0.025)), width=0.04, depth=0.04, mat_idx=PLANK)
+        add_box(bm, 0.0, 1.1, 0.025, 0.05, 0.1, 0.05, mat_idx=IRON)                # ferrule
+        add_timber_beam(bm, V((0.0, 1.14, 0.025)), V((0.0, 1.3, 0.025)), width=0.022, depth=0.022, mat_idx=IRON)
+        add_timber_beam(bm, V((0.0, 1.3, 0.025)), V((0.07, 1.26, 0.025)), width=0.02, depth=0.02, mat_idx=IRON)
+        add_timber_beam(bm, V((0.07, 1.26, 0.025)), V((0.08, 1.18, 0.025)), width=0.018, depth=0.018, mat_idx=IRON)
+
+    def i16(bm):  # Mikolaj's lodgings key: one heavy door key, rust-dark, a thread of weed on it
+        key(bm, -0.06, 0.0, 0.0, length=0.14, rot=0.0)
+        add_timber_beam(bm, V((-0.04, 0.01, 0.008)), V((0.0, -0.015, 0.008)), width=0.004, depth=0.003, mat_idx=INK)
+
+    def i17(bm):  # bread loaf: a round rye loaf, scored
+        add_beehive_dome(bm, 0.0, 0.0, 0.0, 0.1, 0.085, segs_u=12, segs_v=4, mat_idx=BREAD)
+        for k in (-1, 0, 1):
+            add_box(bm, k * 0.035, 0.0, 0.07 - abs(k) * 0.015, 0.008, 0.11, 0.012, mat_idx=PLANK)
+
+    def i18(bm):  # Mikolaj's rosary: wooden beads on a cord in a loop, a small cross
+        n = 16
+        for k in range(n):
+            a = 2 * math.pi * k / n
+            x, y = math.cos(a) * 0.06, math.sin(a) * 0.045 + 0.02
+            add_box(bm, x, y, 0.006, 0.011, 0.011, 0.011, mat_idx=BEAD)
+        add_timber_beam(bm, V((0.0, -0.025, 0.004)), V((0.0, -0.07, 0.004)), width=0.003, depth=0.003, mat_idx=CORD)
+        add_box(bm, 0.0, -0.085, 0.004, 0.008, 0.04, 0.006, mat_idx=DARK)
+        add_box(bm, 0.0, -0.077, 0.004, 0.026, 0.008, 0.006, mat_idx=DARK)
+
+    # ---- fixed hotspot props (the tutorial's: Jan's desk at the town hall) ----
+    def spot_desk(bm):  # the scribe's desk: a flat top, a shelf rising at the back, inkhorn, sand pot, sheets
+        # 0.5 m deep: against the town hall's wall its front edge stays in the nav grid's row
+        # behind the one Jan stands in (0.5 m cells), so he can step right up to it
+        add_box(bm, 0.0, 0.0, 0.76, 1.1, 0.5, 0.05, mat_idx=PLANK)
+        for sx in (-0.5, 0.5):
+            for sy in (-0.2, 0.2):
+                add_box(bm, sx, sy, 0.37, 0.07, 0.07, 0.74, mat_idx=DARK)
+        add_box(bm, 0.0, 0.2, 0.2, 1.0, 0.05, 0.08, mat_idx=DARK)                  # stretcher
+        # a raised shelf over the back, rising away from the writer (who stands at -Y)
+        for sx in (-0.5, 0.5):
+            add_timber_beam(bm, V((sx, 0.07, 0.79)), V((sx, 0.23, 0.92)), width=0.04, depth=0.04, mat_idx=DARK)
+        add_timber_beam(bm, V((0.0, 0.05, 0.81)), V((0.0, 0.25, 0.96)), width=1.04, depth=0.025, mat_idx=PLANK)
+        _ws_lathe(bm, 0.44, -0.12, 0.785, [(0.025, 0.0), (0.03, 0.04), (0.02, 0.06)], 8, IRON)   # inkhorn
+        add_timber_beam(bm, V((0.44, -0.12, 0.84)), V((0.38, -0.04, 1.0)), width=0.008, depth=0.008, mat_idx=PAPER)  # quill
+        _ws_lathe(bm, 0.36, -0.17, 0.785, [(0.03, 0.0), (0.035, 0.05)], 8, CLAY)                     # sand pot
+        for k in range(3):                                                        # sheets on the shelf
+            add_timber_beam(bm, V((-0.3 + k * 0.05, 0.09, 0.83 + k * 0.003)), V((-0.3 + k * 0.05, 0.22, 0.93 + k * 0.003)),
+                            width=0.24, depth=0.004, mat_idx=PAPER)
+
+    ZO = 0.14   # the chest stands on feet: its top is above knee height (the nav grid walks round it)
+
+    def chest_body(bm):
+        for sx in (-0.34, 0.34):
+            for sy in (-0.18, 0.18):
+                add_box(bm, sx, sy, ZO * 0.5, 0.08, 0.08, ZO, mat_idx=DARK)        # feet
+        add_box(bm, 0.0, 0.0, ZO + 0.24, 0.8, 0.48, 0.48, mat_idx=DARK)
+        for sx in (-0.28, 0.28):
+            add_box(bm, sx, 0.0, ZO + 0.25, 0.06, 0.5, 0.5, mat_idx=IRON)          # straps
+        add_box(bm, 0.0, 0.0, ZO + 0.03, 0.82, 0.5, 0.04, mat_idx=IRON)            # foot band
+        for sx in (-0.14, 0.14):                                                   # two locks: two keys
+            add_box(bm, sx, -0.245, ZO + 0.36, 0.09, 0.015, 0.11, mat_idx=IRON)
+            add_box(bm, sx, -0.255, ZO + 0.35, 0.012, 0.01, 0.03, mat_idx=SOOT)    # keyhole
+        for sx in (-0.42, 0.42):                                                   # handles
+            ring(bm, (sx, 0.0, ZO + 0.33), 0.05, 0.012, axis=(1, 0, 0), segs=8, mat=IRON)
+
+    def spot_chest(bm):  # the register chest, shut: oak, iron straps, two locks
+        chest_body(bm)
+        add_box(bm, 0.0, 0.0, ZO + 0.52, 0.84, 0.52, 0.08, mat_idx=DARK)           # lid
+        for sx in (-0.28, 0.28):
+            add_box(bm, sx, 0.0, ZO + 0.53, 0.06, 0.54, 0.09, mat_idx=IRON)
+        for sx in (-0.14, 0.14):
+            add_box(bm, sx, -0.255, ZO + 0.47, 0.03, 0.012, 0.12, mat_idx=IRON)    # hasps down over the locks
+
+    def spot_chest_open(bm):  # the same, lid thrown back, empty (the register is on the desk)
+        chest_body(bm)
+        add_box(bm, 0.0, 0.0, ZO + 0.47, 0.72, 0.4, 0.01, mat_idx=SOOT)            # dark inside, seen from above
+        add_timber_beam(bm, V((0.0, 0.26, ZO + 0.48)), V((0.0, 0.33, ZO + 1.0)), width=0.84, depth=0.07, mat_idx=DARK)
+        for sx in (-0.28, 0.28):
+            add_timber_beam(bm, V((sx, 0.25, ZO + 0.48)), V((sx, 0.32, ZO + 1.0)), width=0.06, depth=0.08, mat_idx=IRON)
+        add_box(bm, -0.2, 0.05, ZO + 0.48, 0.18, 0.12, 0.03, mat_idx=PAPER)       # a roll or two left in it
+        _ws_cyl(bm, (0.05, -0.08, ZO + 0.5), (0.3, -0.08, ZO + 0.5), 0.022, segs=8, mat=PAPER)
+
+    def spot_register(bm):  # the town register, open: leather boards, two page blocks, the cut stubs
+        add_box(bm, 0.0, 0.0, 0.006, 0.46, 0.32, 0.012, mat_idx=LEATHER)
+        for sx in (-0.11, 0.11):
+            add_box(bm, sx, 0.0, 0.022, 0.2, 0.29, 0.022, mat_idx=PAPER)
+        add_box(bm, 0.0, 0.0, 0.03, 0.012, 0.3, 0.012, mat_idx=LEATHER)            # spine
+        for k in range(3):                                                         # three stubs at the gutter
+            add_box(bm, 0.018 + k * 0.004, 0.0, 0.04, 0.003, 0.28, 0.012, mat_idx=STAINED)
+        for k in range(5):                                                         # lines of a hand
+            add_box(bm, -0.11, 0.1 - k * 0.04, 0.0335, 0.16, 0.004, 0.001, mat_idx=INK)
+            add_box(bm, 0.12, 0.1 - k * 0.04, 0.0335, 0.14, 0.004, 0.001, mat_idx=INK)
+
+    makers = [("item_I1", i1), ("item_I2", i2), ("item_I3", i3), ("item_I4", i4), ("item_I5", i5),
+              ("item_I6", i6), ("item_I7", i7), ("item_I8", i8), ("item_I9", i9), ("item_I10", i10),
+              ("item_I11", i11), ("item_I12", i12), ("item_I13", i13), ("item_I14", i14), ("item_I15", i15),
+              ("item_I16", i16), ("item_I17", i17), ("item_I18", i18),
+              ("spot_desk", spot_desk), ("spot_chest", spot_chest), ("spot_chest_open", spot_chest_open),
+              ("spot_register", spot_register)]
+    objs = []
+    for name, make in makers:
+        bm = bmesh.new()
+        make(bm)
+        bm.normal_update()
+        mesh = bpy.data.meshes.new(f"Mesh_{name}")
+        bm.to_mesh(mesh)
+        bm.free()
+        for m in mat_list:
+            mesh.materials.append(m)
+        obj = bpy.data.objects.new(name, mesh)
+        bpy.context.collection.objects.link(obj)
+        add_world_uvs(obj)
+        objs.append(obj)
+
+    scene = bpy.context.scene
+    if "anchors" in scene:
+        del scene["anchors"]
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    filepath = os.path.join(OUTPUT_DIR, "items.glb")
+    bpy.ops.export_scene.gltf(filepath=filepath, export_format='GLB', use_selection=True,
+                              export_apply=True, export_extras=True)
+    print(f"Exported: {filepath} ({os.path.getsize(filepath):,} bytes)")
+
+
 def main():
     print("==================================================")
     print("  Compiling High-Quality 3D Assets via Blender CLI")
@@ -6306,6 +6600,7 @@ def main():
         "market_cart": build_market_cart,
         "town_well": build_town_well,
         "interior_props": build_interior_props,
+        "items": build_items,
         # Vegetation: forest, riverbank, undergrowth
         "tree_oak": build_tree_oak,
         "tree_oak_b": build_tree_oak_b,
