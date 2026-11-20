@@ -7,6 +7,10 @@ VAR hour = 10.0
 // E1: the gate warden has questioned Jan, and whether Jan showed him the letter (I1).
 VAR e1_done = false
 VAR letter_shown = false
+// The stable's palfrey Siwek (src/game/riding.ts keeps it current): "stable" (in the stable's
+// care), "saddling" (lent, a groom saddling him), "out" (lent to Jan) or "fetched" (a groom had
+// to lead him back from where Jan left him; in the stable's care again).
+VAR horse_state = "stable"
 
 EXTERNAL give_item(id)
 EXTERNAL take_item(id)
@@ -15,6 +19,7 @@ EXTERNAL add_clue(id)
 EXTERNAL set_flag(name)
 EXTERNAL has_flag(name)
 EXTERNAL gesture(name)
+EXTERNAL horse(what)
 
 === function give_item(id) ===
 ~ return
@@ -35,6 +40,11 @@ EXTERNAL gesture(name)
 ~ return false
 
 === function gesture(name) ===
+~ return
+
+// "lend": the stablemaster lends Siwek (a groom saddles him in the yard); "return": he takes
+// him back (a groom leads him home from where he stands).
+=== function horse(what) ===
 ~ return
 
 // The standing "Show him something..." option with nothing in the satchel (otherwise the

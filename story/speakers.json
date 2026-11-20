@@ -13,6 +13,13 @@
     "voiceDescription": "A man in his late forties, a townsman-soldier. Gruff, slow and deliberate, used to being obeyed at his gate; warms by a degree once satisfied. Polish accent, low voice."
   },
   {
+    "id": "stablemaster",
+    "name": "Dobiesław Ruś",
+    "trade": "Stablemaster, the town stable",
+    "knot": "stablemaster",
+    "voiceDescription": "A man of about fifty who has spent his life with horses: weathered, unhurried and practical, kind to animals and dry with people. Polish accent, a slightly hoarse middle voice."
+  },
+  {
     "id": "ambient",
     "name": "",
     "trade": "",

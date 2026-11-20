@@ -55,8 +55,17 @@ export function addJan(plan: CityPlan): Citizen {
   return jan;
 }
 
+/** Jan in the saddle (src/game/riding.ts): his walks become rides, WASD steers the horse. */
+export interface Rider {
+  readonly mounted: boolean;
+  /** Ride to a point (or near a building's door, then on foot inside). */
+  rideTo(x: number, z: number, building: Building | null, run: boolean): boolean;
+}
+
 export class Player {
   readonly jan: Citizen;
+  /** Set by riding.ts: while it is mounted, walks are rides and the keys steer the horse. */
+  rider: Rider | null = null;
   private keys = new Set<string>();
   private steering = false;
 
@@ -76,6 +85,7 @@ export class Player {
    *  False if there is no way there on foot. */
   walkTo(x: number, z: number, building: Building | null = null, run = false): boolean {
     this.renderer.recentre();
+    if (this.rider?.mounted) return this.rider.rideTo(x, z, building, run);
     return this.sim.driveTo(JAN_ID, { x, z, building, run });
   }
 
@@ -92,25 +102,32 @@ export class Player {
 
   releaseKeys(): void { this.keys.clear(); }
 
-  /** Per frame: WASD -> a wished direction relative to the screen. */
-  update(): void {
+  /** WASD held: the wished direction on the ground (unit, relative to the screen), else null. */
+  wish(): { dx: number; dz: number } | null {
     const k = this.keys;
     const up = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0);
     const right = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
-    if (!up && !right) {
-      if (this.steering) { this.steering = false; this.sim.steerControlled(JAN_ID, 0, 0); }
-      return;
-    }
+    if (!up && !right) return null;
     // Screen up = the camera's view direction flattened onto the ground.
     const yaw = this.renderer.currentRotationAngle + Math.PI / 4;
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
     const rx = -fz, rz = fx;
-    let dx = fx * up + rx * right, dz = fz * up + rz * right;
+    const dx = fx * up + rx * right, dz = fz * up + rz * right;
     const l = Math.hypot(dx, dz);
-    dx /= l; dz /= l;
+    return { dx: dx / l, dz: dz / l };
+  }
+
+  /** Per frame: WASD -> a wished direction relative to the screen (the horse's, when riding:
+   *  riding.ts reads wish() itself). */
+  update(): void {
+    const w = this.rider?.mounted ? null : this.wish();
+    if (!w) {
+      if (this.steering) { this.steering = false; this.sim.steerControlled(JAN_ID, 0, 0); }
+      return;
+    }
     if (!this.steering) this.renderer.recentre();
     this.steering = true;
-    this.sim.steerControlled(JAN_ID, dx, dz);
+    this.sim.steerControlled(JAN_ID, w.dx, w.dz);
   }
 
   get x(): number { return this.jan.currentX ?? 0; }

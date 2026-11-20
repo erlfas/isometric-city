@@ -9,7 +9,9 @@ import type { Citizen } from '../types';
  * - Shared variables: `day`, `hour` (kept current by the game), story flags as Ink VARs.
  * - External functions: give_item / take_item / has_item (the satchel, `items`, in order),
  *   add_clue (a set until M4's journal), set_flag / has_flag (flags the game's events read),
- *   gesture (played on the speaker, like the tag).
+ *   gesture (played on the speaker, like the tag), horse("lend" | "return") (the stable's
+ *   palfrey, src/game/riding.ts, which keeps the Ink variable `horse_state` current: "stable",
+ *   "saddling", "out" or "fetched").
  * - Entry points: one knot per story speaker (speakers.json `knot`), entered by the citizen
  *   cast as that speaker (`cast`); `ambient(group, period)` for everyone else; the items'
  *   knots (story/items.ink: pick_up, examine, use_on, show_to, show_aside, combine, run by
@@ -71,6 +73,8 @@ export class GameStory {
   onItem: ((id: string, added: boolean) => void) | null = null;
   /** A clue was found (the first time). */
   onClue: ((id: string) => void) | null = null;
+  /** Ink `horse("lend" | "return")`: the stablemaster lends Siwek or takes him back (riding.ts). */
+  onHorse: ((what: string) => void) | null = null;
 
   constructor(json: unknown) {
     const s = new Story(json as string);
@@ -86,6 +90,7 @@ export class GameStory {
     s.BindExternalFunction('set_flag', (name: string) => { this.setFlag(name); }, false);
     s.BindExternalFunction('has_flag', (name: string) => this.flags.has(name), true);
     s.BindExternalFunction('gesture', (name: string) => { this.onGesture?.(name); }, false);
+    s.BindExternalFunction('horse', (what: string) => { this.onHorse?.(what); }, false);
     this.story = s;
   }
 
@@ -113,6 +118,9 @@ export class GameStory {
 
   /** An Ink variable (debug and checks). */
   variable(name: string): unknown { return this.story.variablesState[name]; }
+
+  /** Set an Ink variable the game keeps current (horse_state). */
+  setVariable(name: string, value: string | number | boolean): void { this.story.variablesState[name] = value; }
 
   /** Set a story flag (Ink's set_flag, or the game's own: `taken.<hotspot>`). */
   setFlag(name: string): void {

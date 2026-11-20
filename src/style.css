@@ -1459,3 +1459,42 @@ body.in-dialogue .hot-glint, body.in-satchel .hot-glint { display: none; }
   .sat-close { width: 44px; height: 44px; }
   .sat-actions button { min-height: 44px; }
 }
+/* Riding (src/game/ui/ride-hud.ts): beside the satchel button while Jan is in the saddle */
+.ride-hud {
+  position: absolute;
+  left: 92px;
+  bottom: 132px;
+  z-index: 31;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--gold-dark);
+  border-radius: 10px;
+  background: var(--panel-bg);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+}
+.ride-hud.open { display: flex; }
+.ride-hud button {
+  min-width: 40px;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--gold-dark);
+  border-radius: 8px;
+  background: #2a2017;
+  color: var(--gold-light);
+  font-size: 15px;
+  cursor: pointer;
+}
+.ride-hud button:hover:not(:disabled) { border-color: var(--gold-primary); }
+.ride-hud button:disabled { opacity: 0.4; cursor: default; }
+.ride-hud .ride-slower, .ride-hud .ride-faster { font-size: 20px; font-weight: bold; }
+.ride-gait { min-width: 64px; text-align: center; color: var(--gold-light); font-size: 14px; }
+body.in-dialogue .ride-hud, body.in-satchel .ride-hud { display: none; }
+@media (max-width: 768px), (max-height: 520px) and (orientation: landscape) {
+  .ride-hud { left: 72px; bottom: 112px; padding: 4px; gap: 4px; }
+  .ride-gait { min-width: 54px; font-size: 13px; }
+}
+@media (pointer: coarse) {
+  .ride-hud button { min-width: 44px; height: 44px; }
+}

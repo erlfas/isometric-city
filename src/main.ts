@@ -36,6 +36,8 @@ import { Remarks } from './game/remarks';
 import { ItemPlay } from './game/items-play';
 import { SatchelPanel } from './game/ui/satchel-panel';
 import { ItemHud } from './game/ui/item-hud';
+import { Riding } from './game/riding';
+import { RideHud } from './game/ui/ride-hud';
 import type { GameDebug } from './debug-hooks';
 
 async function bootstrap() {
@@ -127,13 +129,21 @@ async function bootstrap() {
   const wagon = new Wagon(threeRenderer.scene, plan, buildings, sim, horses);
   // The stable's crew: who takes which spot and stall (stable-crew.ts).
   const stableCrew = new StableCrew(sim, buildings, horses, wagon);
+  // Riding (stable plan M6, src/game/riding.ts): the council's palfrey, lent by the stablemaster.
+  const riding = new Riding({ sim, renderer: threeRenderer, player, horses, crew: stableCrew, plan, gates });
   // Conversations (src/game/conversation.ts): the panel, portraits, staging.
   const app = document.getElementById('app') ?? document.body;
   const panel = new DialoguePanel(app);
   const portraits = new Portraits(threeRenderer);
   const conversation = new Conversation({ sim, renderer: threeRenderer, audio, player, story, lines, panel, portraits });
   const townHall = plan.civicLandmarks.find((l) => l.id === 'town_hall');
-  conversation.places = { town_hall: { x: townHall?.x ?? 0, z: townHall?.z ?? 0 } };
+  const yardPost = plan.props?.find((p) => p.id === 'prop_stable_2');
+  conversation.places = { town_hall: { x: townHall?.x ?? 0, z: townHall?.z ?? 0 },
+    stable_yard: { x: yardPost?.x ?? -250, z: yardPost?.z ?? 116 } };
+  // The stablemaster lends the horse (story/stablemaster.ink, Ink horse("lend" | "return")).
+  const stablemaster = sim.citizens.find((c) => c.trade === 'Stablemaster');
+  if (stablemaster) story.cast.set(stablemaster.id, 'stablemaster');
+  story.onHorse = (what) => { if (what === 'lend') riding.lend(); else if (what === 'return') riding.giveBack(); };
   const opening = new Opening({ sim, renderer: threeRenderer, player, conversation, story, lines });
   opening.castWarden();
   if (playOpening) {
@@ -149,7 +159,11 @@ async function bootstrap() {
   conversation.carriedTalkable = (c) => sim.indexOf(c.id) === wagon.postilion && Math.abs(wagon.motion()?.v ?? 0) < 0.01;
   // A ring under the person Jan talks to (or walks up to), like his own.
   const partnerRing = new GroundRing(threeRenderer.scene, { fill: 0.1, band: [0.66, 0.8], name: 'partner-ring' });
-  horses.onHoof = (x, z, vel) => audio.hoof(x, z, vel);
+  horses.onHoof = (x, z, vel, h) => {
+    const own = h === riding.horse && riding.out;
+    audio.hoof(x, z, vel, own);
+    if (own) riding.hoofs++;
+  };
   const listener: Listener = {
     x: 0, z: 0, zoom: 40,
     pan: (x, z) => (threeRenderer.worldToScreen(x, 0, z).x / webglCanvas.clientWidth) * 2 - 1,
@@ -162,10 +176,13 @@ async function bootstrap() {
   const card = new CitizenCard(app);
   const toast = new Toast(player.jan, app);
   const interact = new Interact(sim, threeRenderer, player, card);
-  // Talk: Jan walks up to them (they wait) and the conversation opens (conversation.ts).
+  // Talk: Jan walks up to them (they wait) and the conversation opens (conversation.ts). Not
+  // from the saddle: he gets down first.
   card.onTalk = (c) => {
     card.hide();
     audio.init();
+    if (riding.status === 'mounted') { riding.dismount(() => { conversation.talkTo(c); }); return; }
+    if (riding.mounted) return;
     conversation.talkTo(c);
   };
   // Talk greyed out (with the reason) for someone who cannot stop now.
@@ -195,6 +212,20 @@ async function bootstrap() {
   items.onCard = () => toast.hide();
   opening.busy = () => items.satchelOpen;
   interact.before = (sx, sy, touch) => items.tap(sx, sy, touch);
+
+  // Riding: toasts, the bar while in the saddle, the story's horse_state; the horse stands
+  // while a conversation or the satchel is open.
+  const rideHud = new RideHud(app);
+  rideHud.onDown = () => riding.dismount();
+  rideHud.onSlower = () => riding.slower();
+  rideHud.onFaster = () => riding.faster();
+  riding.onToast = say;
+  riding.paused = () => conversation.open || items.satchelOpen;
+  riding.onStatus = (s) => {
+    rideHud.show(s === 'mounted');
+    rideHud.setGait(riding.gait);
+    story.setVariable('horse_state', riding.storyState);
+  };
 
   // The bells ring (the HUD shows which); no chronicle line for each.
   sim.onBellToll = (_bellName: string, hour: number) => audio.tollHour(hour);
@@ -276,6 +307,8 @@ async function bootstrap() {
     if (conversation.tapGuard) return; // the rest of the click (or double-click) on Talk
     if (items.satchelOpen) { if (items.satchelMode === 'browse') items.closeSatchel(); return; } // a tap beside it closes it
     if (conversation.open) { conversation.advance(); return; } // a tap on the town goes on too
+    // The horse first (mount it; in the saddle a click rides there, a double-click a gait faster)
+    if (riding.tap(screenX, screenY, lastPointer !== 'mouse', run)) { card.hide(); return; }
     interact.tap(screenX, screenY, lastPointer !== 'mouse', run || shiftDown);
   }
   // While talking, or with the satchel open, the camera holds its framing: no pan, zoom or turn.
@@ -418,6 +451,8 @@ async function bootstrap() {
       return;
     }
     if (conversation.open) return;
+    // Riding: M gets up / down, Shift and Ctrl change the gait (in the saddle).
+    if (riding.key(e)) { e.preventDefault(); return; }
     if (e.key === 'Escape' && items.escape()) return;
     const panStep = window.innerHeight * 0.15; // screen pixels
     if (MOVE_KEYS.has(e.code)) { player.key(e.code, true); return; }
@@ -479,6 +514,8 @@ async function bootstrap() {
     conversation.update(dt);
     // Items: walking to a hotspot, picking up, the satchel's view, hover outline and label.
     items.update(dt);
+    // The horse: ridden, getting up or down, standing where Jan left it; Jan on the saddle.
+    riding.update(dt);
 
     // 2. Update Three.js camera & lighting
     threeRenderer.updateCamera(dt);
@@ -508,8 +545,10 @@ async function bootstrap() {
     threeRenderer.updateCitizens(sim.citizens, dt);
     // Jan's ring while he is drawn (outdoors, or in the cutaway); the walk target's.
     const jan = player.jan, zoom = threeRenderer.zoom;
-    janRing.set(jan.hidden || conversation.open ? null : { x: jan.currentX ?? 0, y: jan.y ?? 0, z: jan.currentZ ?? 0 }, zoom, 1.8);
-    const t = interact.target;
+    // (in the saddle, on the ground under him: his y is his hips then)
+    const jy = jan.pose === 'ride' ? sim.groundHeight(jan.currentX ?? 0, jan.currentZ ?? 0) : jan.y ?? 0;
+    janRing.set(jan.hidden || conversation.open ? null : { x: jan.currentX ?? 0, y: jy, z: jan.currentZ ?? 0 }, zoom, jan.pose === 'ride' ? 2.6 : 1.8);
+    const t = interact.target ?? riding.target;
     targetRing.set(t ? { x: t.x, y: sim.groundHeight(t.x, t.z), z: t.z } : null, zoom, 1.1);
     const pc = conversation.partner;
     partnerRing.set(pc && !pc.hidden ? { x: pc.currentX ?? 0, y: pc.y ?? 0, z: pc.currentZ ?? 0 } : null, zoom, 1.5, 0.75);
@@ -692,6 +731,85 @@ async function bootstrap() {
       hotspotPlacements: (id) => (hotspots.byId.get(id)?.placements ?? [])
         .filter((p) => p.i >= 0).map((p) => ({ i: p.i, ...threeRenderer.placementState(p.i) })),
       setFlag: (name) => story.setFlag(name),
+      // Riding (stable plan M6, scripts/ride_check.mjs)
+      ride: {
+        state: () => riding.debugState(),
+        give: (mounted = false) => { const ok = riding.debugGive(mounted); threeRenderer.recentre(); return ok; },
+        lend: () => riding.lend(),
+        giveBack: () => riding.giveBack(),
+        mount: () => riding.mount(),
+        dismount: () => riding.dismount(),
+        rideTo: (x, z, run = false) => riding.rideTo(x, z, null, run),
+        setGait: (g) => { riding.setGait(g); return riding.gait; },
+        save: () => JSON.parse(JSON.stringify(riding.state())),
+        restore: (s) => riding.restore(s),
+        teleport: (x, z) => riding.teleport(x, z),
+        age: (h) => riding.debugAge(h),
+        steer: (dx, dz) => { riding.wishOverride = dx || dz ? { dx: dx / Math.hypot(dx, dz), dz: dz / Math.hypot(dx, dz) } : null; },
+        nearRideable: (x, z, r) => riding.ensureMap().nearestOk(x, z, r) >= 0,
+        rideable: (x, z) => {
+          const m = riding.ensureMap();
+          return { ok: m.at(x, z), clearance: +m.clearance(x, z).toFixed(2), town: m.townAt(x, z, 0), gate: m.gateAt(x, z) };
+        },
+        randomPoint: (seed, x, z, rMin = 30, rMax = 160) => {
+          const m = riding.ensureMap();
+          let s = seed >>> 0;
+          const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+          for (let k = 0; k < 2000; k++) {
+            const a = rnd() * Math.PI * 2, r = rMin + rnd() * (rMax - rMin);
+            const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+            if (m.at(px, pz) && m.clearance(px, pz) >= m.threshold + 0.6) return { x: px, z: pz };
+          }
+          return null;
+        },
+        measure: (ts) => {
+          const m = riding.ensureMap();
+          const gate = (id: string) => { const g = gates.lines.find((c) => c.id === id)!; return { x: (g.ax + g.bx) / 2, z: (g.az + g.bz) / 2 }; };
+          const out = (p: { x: number; z: number }, d: number) => { const l = Math.hypot(p.x, p.z) || 1; return { x: p.x + (p.x / l) * d, z: p.z + (p.z / l) * d }; };
+          const mill = plan.river?.mills?.[0];
+          const places: Record<string, { x: number; z: number }> = {
+            krakowGate: out(gate('gate_krakow'), 9), grodzkaGate: out(gate('gate_grodzka'), 9),
+            quarry: { x: 195, z: 175 }, ironworks: { x: 200, z: -125 },
+            mill: mill ? { x: (mill as unknown as { x: number }).x, z: (mill as unknown as { z: number }).z } : { x: 126, z: -212 },
+            bridgeWest: { x: 88, z: -200 }, suburbWest: { x: -230, z: -60 },
+          };
+          const seeds = (plan.props ?? []).filter((p) => p.id.startsWith('prop_stable_')).map((p) => ({ x: p.x, z: p.z }));
+          return { buildMs: +m.buildMs.toFixed(0), threshold: m.threshold, rows: m.measure(plan, seeds, ts, places) };
+        },
+        posts: () => riding.debugPosts(),
+        step: (secs, until) => {
+          const v = [0, 0, 0, 0];
+          for (let k = 0; k < secs * 20; k++) {
+            if (k % 10 === 0) {
+              const x = player.jan.currentX ?? 0, z = player.jan.currentZ ?? 0;
+              v[0] = x - 30; v[1] = z - 20; v[2] = x + 30; v[3] = z + 20;
+              sim.setView(v[0], v[1], v[2], v[3]);
+            }
+            player.update();
+            gates.update();
+            sim.update(0.05);
+            riding.update(0.05);
+            wagon.update(sim.simTimeHours);
+            horses.update(sim.simTimeHours, v);
+            stableCrew.update(sim.simTimeHours, 0.05);
+            if (until?.(riding.debugState())) return k * 0.05;
+          }
+          return -1;
+        },
+        horseScreen: () => {
+          const h = riding.horse;
+          if (!h) return null;
+          const p = threeRenderer.worldToScreen(h.x, 1.2, h.z);
+          return { x: p.x, y: p.y };
+        },
+        hud: () => ({ shown: rideHud.shown, gait: rideHud.el.querySelector('.ride-gait')?.textContent ?? '',
+          down: rideHud.centre('down'), slower: rideHud.centre('slower'), faster: rideHud.centre('faster') }),
+        crew: () => stableCrew.stats(),
+        key: (code, keyName) => {
+          const e = new KeyboardEvent('keydown', { code, key: keyName ?? code });
+          return riding.key(e);
+        },
+      },
     };
     installDebugHooks(threeRenderer, sim, audio, { inspect: (c) => ui.inspectCitizen(c), game });
     installBirdDebug(birds, threeRenderer.camera, (x, z, zoom) => threeRenderer.snapTo(x, z, zoom));

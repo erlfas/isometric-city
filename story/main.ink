@@ -25,6 +25,7 @@
 
 INCLUDE shared.ink
 INCLUDE watch_day.ink
+INCLUDE stablemaster.ink
 INCLUDE ambient.ink
 INCLUDE items.ink
 

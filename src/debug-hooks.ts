@@ -33,6 +33,8 @@ import { roomCentre } from './engine/interiors';
  *                                    one citizen; a developer tool, not on the player's screen
  *   &jan=x,z[,zoom]                 Jan walks to (x, z) (camera back on him), at that zoom;
  *                                    jan=,,69 only zooms
+ *   &ride=1[,zoom] | ride=mounted   Siwek saddled at the stable's yard post, Jan beside him (or
+ *                                    in the saddle): src/game/riding.ts; game.ride (RideDebug)
  *
  * The camera stays on Jan (renderer.focusCitizen); cam= / model= / door= / cutaway= free it
  * until the player moves him, follow= overrides it.
@@ -132,6 +134,53 @@ export interface GameDebug {
   hotspotPlacements(hotspotId: string): { i: number; hidden: boolean; cut: boolean; drawn: boolean }[];
   /** Set a story flag as the game would (checks). */
   setFlag(name: string): void;
+  /** Riding (stable plan M6, src/game/riding.ts; scripts/ride_check.mjs). */
+  ride: RideDebug;
+}
+
+type Riding = import('./game/riding').Riding;
+type RideState = import('./game/riding').RideState;
+/** `__lublin.game.ride` (built in main.ts). */
+export interface RideDebug {
+  /** Status, gait, speed, place, route, tie, clearance under the horse, crew job, camera zoom factor. */
+  state(): ReturnType<Riding['debugState']>;
+  /** Hash ride=1: Siwek saddled at the yard post, Jan at his side (mounted: in the saddle). */
+  give(mounted?: boolean): boolean;
+  /** The stablemaster's horse("lend") / horse("return"). */
+  lend(): void;
+  giveBack(): void;
+  /** Walk to the horse and get up; get down. */
+  mount(): boolean;
+  dismount(): boolean;
+  /** In the saddle: ride to a point (run: one gait faster). False (with a toast) if a horse cannot. */
+  rideTo(x: number, z: number, run?: boolean): boolean;
+  setGait(g: number): number;
+  /** The save field (plain data) and back. */
+  save(): RideState;
+  restore(s: RideState): void;
+  /** Put the horse (and Jan, mounted) at a rideable point at once. */
+  teleport(x: number, z: number): boolean;
+  /** Left this many sim hours longer (the LEAVE_H rule). */
+  age(hours: number): void;
+  /** Steer the horse by hand (a world direction, as WASD would); (0, 0) lets go. */
+  steer(dx: number, dz: number): void;
+  /** A rideable cell within r m of (x, z). */
+  nearRideable(x: number, z: number, r: number): boolean;
+  /** The clearance map at a point: rideable, clearance (m), inside the walls, gate index (-1). */
+  rideable(x: number, z: number): { ok: boolean; clearance: number; town: boolean; gate: number };
+  /** A random rideable point rMin..rMax m from (x, z) with room around it, or null. */
+  randomPoint(seed: number, x: number, z: number, rMin?: number, rMax?: number): { x: number; z: number } | null;
+  /** The threshold measured: rideable area and places reached per clearance threshold. */
+  measure(ts: number[]): { buildMs: number; threshold: number; rows: Record<string, unknown>[] };
+  /** The hitching posts: the place a horse tied there stands (null: no room), the gate they serve. */
+  posts(): { id: string; x: number; z: number; rideable: boolean; place: { x: number; z: number; yaw: number } | null; gate: string | null }[];
+  /** Step the game (no frames) up to secs, or until `until(state)`: seconds taken, -1 if never. */
+  step(secs: number, until?: (s: ReturnType<Riding['debugState']>) => boolean): number;
+  horseScreen(): { x: number; y: number } | null;
+  hud(): { shown: boolean; gait: string; down: unknown; slower: unknown; faster: unknown };
+  crew(): unknown;
+  /** A keydown to the riding keys (M, Shift, Control): true if used. */
+  key(code: string, key?: string): boolean;
 }
 
 export interface DebugExtras {
@@ -273,6 +322,17 @@ export function installDebugHooks(renderer: ThreeIsometricRenderer, sim: Simulat
     if (inspect && extras) {
       const c = /^\d+$/.test(inspect) ? sim.citizens[Number(inspect)] : sim.citizens.find((x) => x.id === inspect);
       if (c) extras.inspect(c); else console.warn(`[debug] inspect: no citizen "${inspect}"`);
+    }
+    // &ride=1: Siwek saddled at the stable's yard post, Jan beside him (ride=mounted: in the
+    // saddle), the camera on him (stable plan M6, src/game/riding.ts)
+    const ride = params.get('ride');
+    if (ride && extras) {
+      const [how, zoom] = ride.split(',');
+      if (extras.game.ride.give(how === 'mounted')) {
+        const j = extras.game.jan();
+        if (j && !cam && !model) renderer.snapTo(j.x, j.z, num(zoom) ?? 14);
+        renderer.recentre();
+      } else console.warn('[debug] ride: no horse or no yard post');
     }
     const jan = params.get('jan');
     if (jan && extras) {
