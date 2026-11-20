@@ -45,7 +45,7 @@ Kesselhut is a councillor (*rajca*) and holds the second key to the register che
 | Day 0, terce | Fara (parish church) | The body is laid out in a side chapel. |
 | Day 0, night | Lodgings | Kesselhut searches the document chest. A thread of dyed Flemish broadcloth catches on the hasp. The housekeeper hears footsteps but is afraid to look. |
 | Day 0, vespers | Brewer's, ul. Kozia | Sędziwój spends the florin on drink and a debt. The brewer keeps the coin as a curiosity. |
-| **Day 1, matins** | **Kraków Gate** | **Jan arrives. The game begins.** |
+| **Day 1, 10:00** | **Kraków Gate** | **Jan arrives on the travelling wagon. The game begins.** |
 | Day 2, terce | Fara, then churchyard | Funeral (see §6 E2). |
 | Day 3, terce | Market square | Fair day; Hungarian wine caravan arrives (existing fair event). |
 | Day 3, nones | Town hall | Council session; the accusation can be made (§7). It is repeated each day after day 3 at nones. |
@@ -127,7 +127,7 @@ The full proof is motive plus at least one of link and opportunity. C13 is requi
 
 | Id | When | Trigger / condition | What happens | If missed |
 |---|---|---|---|---|
-| E1 | Day 1, matins | Game start | Jan reaches the Kraków Gate; Sędziwój questions him (dialogue tutorial) and points the way to the town hall. | — |
+| E1 | Day 1, 10:00 | Game start | Jan climbs down from the travelling wagon outside the Kraków Gate. The day watchman questions him (dialogue tutorial) and points the way to the town hall. Sędziwój, the night watch, is met at the gate after compline. | — |
 | E2 | Day 2, terce | Fixed | Funeral at the Fara. If Jan has shown the priest C3 by then, Mikołaj is buried in the churchyard; otherwise outside it, by the wall. Everyone in the cast attends; Kesselhut speaks kindly of the dead. It's a chance to observe the staff (C11 route B). | Burial outside consecrated ground. Agnieszka is colder, and the kindness route to C8 needs the chest instead. No clue is lost. |
 | E3 | The first evening after Jan asks anyone about the register's missing leaves | Story flag | Kesselhut calls on Jan at his lodging at vespers, offers friendship and "help with the old man's papers", and asks whether Jan has found any. Jan can lie, tell the truth or deflect; telling the truth triggers E4 early. | Not missable (it comes to Jan). |
 | E4 | The vespers after Kesselhut learns of the friars (Jan tells him in E3, or Jan has had C12 for a full day) | Story flag | Kesselhut goes to the friary to ask Wincenty for "the scribe's things". Wincenty refuses. If Jan is there, he sees it, which strengthens C11. | Nothing lost: Wincenty refuses either way. This is pressure, not a trap. |
@@ -157,7 +157,7 @@ About 18 items, all hand-placed. Use, give and show reactions are written in Ink
 
 | Id | Item | Where / how obtained | Used for |
 |---|---|---|---|
-| I1 | Letter of appointment (the wójt's seal) | Start inventory | Shown to Sędziwój at the gate (tutorial) and to the wójt. |
+| I1 | Letter of appointment (the wójt's seal) | Start inventory | Shown to the day watchman at the gate (tutorial) and to the wójt. |
 | I2 | Mikołaj's letter to Jan | Start inventory | Examining it reveals C12 route B; showing it to Wincenty gives C13. |
 | I3 | Mikołaj's spectacles (riveted lenses, Italian) | Bank below the footbridge | C4; reading the register index (C2); shown to Bartosz (C6). |
 | I4 | Broken lantern | Reeds at the footbridge's south end | C4. |

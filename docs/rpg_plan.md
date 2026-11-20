@@ -3,7 +3,7 @@
 This turns the city simulation into a story game. The player is **Jan of Sandomierz**, a scribe newly arrived in Lublin in 1392. He solves the death of his predecessor by walking the living town, talking to its people and collecting evidence.
 
 - Story content: [`docs/story/case_drowned_scribe.md`](story/case_drowned_scribe.md) (the case document; accepted 2026-11-15).
-- Status: **plan, not started** (2026-11-15).
+- Status: **M1 in progress** (2026-11-20). Updated 2026-11-20 for the stable, the wagon and riding.
 
 ---
 
@@ -26,7 +26,14 @@ This turns the city simulation into a story game. The player is **Jan of Sandomi
 
 **Time.** One fixed speed (1 real s = 1 sim min). The clock pauses while a conversation, the satchel or the journal is open.
 
-**Dialogue.** Hand-written in **Ink** and run by `inkjs`.
+**Dialogue.** The branching is hand-written in **Ink** and run by `inkjs`. **Every spoken line lives in JSON, not in Ink** (decided 2026-11-15, ready for ElevenLabs voices later):
+- A line in Ink is only an id with an optional speaker, e.g. `bartosz.purse.03`.
+- `story/lines.en.json` holds every line: `{ id, speaker, text, voice: { voiceId, file, durationMs } }`. The voice fields start empty. This covers story lines, choice labels, examine remarks, item descriptions, ambient replies and rumours.
+- At runtime the game looks up each id, shows the text, and plays `voice.file` if present (pacing the line by `durationMs`). Otherwise it pauses for a reading time.
+- `scripts/voice_export.mjs` writes the lines per speaker for batch generation. `scripts/voice_import.mjs` writes the audio paths and durations back in. Audio goes in `public/voice/<id>.mp3`.
+- Speakers, with their names, trades and a voice description for casting, are in `story/speakers.json`.
+
+Other dialogue decisions:
 - The story has 8 named characters. Ambient citizens get a few generic lines by trade and time of day, plus rumour lines.
 - When a conversation starts, Jan and the other person turn to face each other. The camera eases in over about 0.5 s to zoom ≈10, framing both full figures above the panel, and the town around is slightly dimmed. When it ends, the camera eases back.
 - The panel at the bottom shows a portrait rendered automatically from the speaker's model (Jan and the speaker alternate), the speaker's name and trade, the line, and numbered choices (mouse or keys 1–9).
@@ -49,6 +56,17 @@ This turns the city simulation into a story game. The player is **Jan of Sandomi
 **Story controls.** The story can override a story character's routine and schedule timed events. The case runs over 3 days (day 2 funeral, day 3 fair and council), with no deadline after that.
 
 **Language.** English for dialogue and UI, with authentic personal and place names.
+
+**Arrival and riding (decided 2026-11-20, after the stable plan landed).**
+- Jan arrives on day 1 on the **travelling wagon** and climbs down outside the Kraków Gate at its 10:00 stop. The game starts there, not at matins.
+- Sędziwój keeps the night watch, so the **day watchman** at the gate questions Jan as the dialogue tutorial (I1, the letter). Jan meets Sędziwój at the gate after compline.
+- The day-1 events (lodging, the town hall, the body in the Fara) shift later to fit.
+- **Riding** is the stable plan's milestone M6, built after RPG M1 is merged on `player.ts`.
+  - Jan hires a palfrey at the stable and rides **outside the walls only**.
+  - He dismounts at a gate, and the horse waits at a hitching post.
+  - He can't talk to anyone from the saddle.
+  - Riding makes the mill and the footbridge quicker to reach. No clue or puzzle needs a horse.
+- The stable's horses and crew are ambient: they give only the generic replies. The `follow=wagon` hash stays as a developer hash.
 
 ### Defaults taken in this plan (change if wrong)
 
@@ -85,7 +103,9 @@ New code goes in `src/game/` and leaves the engine generic. The engine gains a f
 | `src/game/save.ts` | Saves and loads one slot; the format has a version number. |
 | `src/game/ui/*.ts` | DOM panels: dialogue, satchel (with a small Three.js viewport for the turning item), journal, citizen card, title screen, hint toasts. Plain DOM, like `inspector.ts`. |
 | `src/game/portraits.ts` | Renders head-and-shoulders portraits and item icons offscreen once at load, cached as data URLs. |
-| `story/*.ink` | One file per character plus `main.ink` (opening, endings, the council). Compiled to `public/story/main.json` by `scripts/build_story.mjs` (`inkjs/compiler`), which runs in `npm run dev` and `npm run build`. |
+| `story/lines.en.json`, `story/speakers.json` | Every spoken or displayed line by id, with empty voice slots; speakers with voice descriptions. Copied to `public/story/` at build time. |
+| `src/game/lines.ts` | Looks up line ids, adds the voice playback hook (an audio bus in `audio.ts`) and reading-time pacing. |
+| `story/*.ink` | Branching only; outputs line ids. One file per character plus `main.ink` (opening, endings, the council). Compiled to `public/story/main.json` by `scripts/build_story.mjs` (`inkjs/compiler`), which runs in `npm run dev` and `npm run build`. |
 
 **Engine changes:**
 - `simulation.ts`: `driveTo`, a `controlled` flag, desired velocity for WASD, routine overrides (`overrideBlock(id, block, until)`), gatherings (funeral, council).
@@ -103,7 +123,8 @@ New code goes in `src/game/` and leaves the engine generic. The engine gains a f
 Each milestone ends playable and checked with `shoot.mjs`/`probe.mjs`, `npm run check` and `check_models.py`, then committed. M1–M3 plus the gate scene (E1) form the **vertical slice**: stop there and judge the feel of the game with the user before M4.
 
 ### M1 — Jan in town
-- Jan exists as a controlled citizen (a scribe-looking variant of the merchant kit until M7), spawning at `gate_krakow` at matins on day 1.
+- Jan exists as a controlled citizen (a scribe-looking variant of the merchant kit until M7), spawning at `gate_krakow`. From M2, he steps off the wagon there at 10:00 on day 1.
+- **The M1 branch is rebased onto main after the stable plan (`d2fdb3e`).** `generate_city_plan.py` and `simulation.ts` both changed. The rebase regenerates the city plan so that both Jan's lodging change and the stable stay, and `follow=wagon` must keep working alongside `focusCitizen`.
 - Click-to-move and WASD; the camera stays on Jan; temporary pan.
 - The citizen card replaces following and the inspector. The developer controls move behind debug hashes, and peeking keys on Jan.
 - `p_001_player_workshop` is emptied of its residents and workers (in the plan generator), and Jan's bed is his slot.
@@ -111,12 +132,12 @@ Each milestone ends playable and checked with `shoot.mjs`/`probe.mjs`, `npm run 
 - **Checks:**
   - `nav_check` passes.
   - Click 20 random reachable points: Jan arrives at every one (scripted in `probe.mjs`).
-  - Draw calls and fps within 3% of `faba1b4`.
+  - Draw calls and fps within 3% of `d2fdb3e` (main with the stable).
 
 ### M2 — Dialogue
 - `inkjs` plus the build script, the dialogue panel, the conversation camera, facing, the talk loop and gestures, auto-rendered portraits, the clock pause and the audio duck.
 - Ambient-citizen generic replies.
-- Content: E1, the gate guard's questioning, written in Ink as the test case.
+- Content: E1, the wagon arrival and the day watchman's questioning, written in Ink as the test case.
 - **Checks:** a screenshot of the panel mid-conversation; the story lint (§4) runs.
 
 ### M3 — Items
@@ -156,7 +177,8 @@ Each milestone ends playable and checked with `shoot.mjs`/`probe.mjs`, `npm run 
 - every clue has at least 2 routes;
 - every item the solution needs can be obtained and cannot be lost;
 - each story character has a reaction to every key item (I2, I3, I7, I8, I10, I11, I12);
-- every ending can be reached.
+- every ending can be reached;
+- every line id used in Ink (and in the item and examine tables) exists in `story/lines.en.json`, every entry there is used, and no Ink output is raw text instead of a line id.
 
 **Scripted play-throughs** (`scripts/playthrough.mjs`, Playwright like `shoot.mjs`). They drive Jan through `__lublin.game` hooks (`walkTo`, `talk`, `choose`, `use`, `sleep`):
 1. The shortest *justice* route.
