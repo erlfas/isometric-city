@@ -158,8 +158,11 @@ const out = await page.evaluate(({ n, seed }) => {
   run(400, idleAt);
   g.walkTo(outside[0], outside[1]);
   let toast = null, passSeen = false, passed = 0;
+  // the first toast shown on this walk (not one still up from before: these steps run no
+  // frames, so a toast shown earlier, such as the items hint, never fades meanwhile)
+  const toastBefore = g.toast();
   g.gates.onPassed = () => { passed++; };
-  const tOut2 = run(400, () => { toast = toast ?? g.toast(); passSeen ||= !!gate().pass; return idleAt(); });
+  const tOut2 = run(400, () => { const t = g.toast(); if (t !== toastBefore) toast = toast ?? t; passSeen ||= !!gate().pass; return idleAt(); });
   const jo = g.jan();
   report.outByWicket = { secs: +tOut2.toFixed(1), at: [+jo.x.toFixed(1), +jo.z.toFixed(1)], toast, passSeen, passed, pass: gate().pass };
   if (tOut2 < 0 || side(jo.x, jo.z) <= 0 || !toast || !passSeen || passed !== 1 || gate().pass) fail('out by wicket');

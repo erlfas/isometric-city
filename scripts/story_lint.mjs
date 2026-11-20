@@ -186,9 +186,13 @@ const nInk = used.size;
 // ---------------------------------------------------------------- items and hotspots (M3)
 // story/items.json against lines.en.json, items.glb and the Ink, both ways:
 //   - I1-I18 (case section 8) each once; name / desc / variants' ids exist in lines.en.json
-//     (and count as used); verb show | give; a variant names its flag;
+//     (and count as used), inline too; verb show | give; sound metal; a variant names its flag;
 //   - hotspots: ids unique; kind item (with an existing item) or fixed (with a name id);
-//     at = 3 numbers; every model (model / models / item_<id>) is a node of items.glb;
+//     at = 3 numbers, stand = 2, yaw / scale / withdraw numbers; every model (model / models /
+//     item_<id>) is a node of items.glb;
+//   - flags: every flag items.json reads (variants, if / unless of a hotspot or a model) and
+//     every has_flag("x") in the Ink is set by some set_flag("x"), or is the game's own
+//     taken.<item hotspot>;
 //   - items.glb: every item_<id> node is an item, every spot_* node is some hotspot's model;
 //   - the Ink: every "I.." literal is an item; every `target == "..."` is an item or a
 //     hotspot; every hotspot has a look (`target == "<id>"` in items.ink's examine).
@@ -199,17 +203,37 @@ const lineRef = (id, where) => {
   if (typeof id !== 'string' || !byId.has(id)) bad(`${where}: ${JSON.stringify(id)} is not a line id`);
   else use(id, where);
 };
+// Story flags: those the Ink sets (set_flag("x")) and the game's own (taken.<hotspot>, set
+// when an item is picked up). A flag items.json reads must be one of them, and every flag the
+// Ink tests (has_flag("x")) must be set somewhere.
+const inkSrc = fs.readdirSync(STORY_DIR).filter((n) => n.endsWith('.ink'))
+  .map((n) => [n, fs.readFileSync(path.join(STORY_DIR, n), 'utf8').replace(/\/\/.*$/gm, '')]);
+const flagsSet = new Set();
+for (const [, src] of inkSrc) for (const m of src.matchAll(/\bset_flag\(\s*"([^"]+)"\s*\)/g)) flagsSet.add(m[1]);
+const gameFlag = (f) => /^taken\.[a-z0-9_]+$/.test(f);
+const flagRef = (f, where) => {
+  if (typeof f !== 'string' || !f) { bad(`${where}: a flag must be a name`); return; }
+  if (gameFlag(f)) { if (!(itemsData.hotspots ?? []).some((h) => h?.kind === 'item' && `taken.${h.id}` === f)) bad(`${where}: flag ${f}: no item hotspot ${f.slice(6)}`); return; }
+  if (!flagsSet.has(f)) bad(`${where}: flag "${f}" is never set (no set_flag("${f}") in the Ink)`);
+};
+for (const [n, src] of inkSrc) {
+  for (const m of src.matchAll(/\bhas_flag\(\s*"([^"]+)"\s*\)/g)) flagRef(m[1], `ink ${n}: has_flag`);
+}
 for (const it of itemsData.items ?? []) {
   if (!it || !ITEM_ID.test(it.id ?? '')) { bad(`items.json: bad item id ${JSON.stringify(it?.id)}`); continue; }
   if (itemIds.has(it.id)) bad(`items.json: duplicate item ${it.id}`);
   itemIds.add(it.id);
   lineRef(it.name, `items.json ${it.id}.name`);
   lineRef(it.desc, `items.json ${it.id}.desc`);
+  if (it.inline !== undefined) lineRef(it.inline, `items.json ${it.id}.inline`);
   if (it.verb !== 'show' && it.verb !== 'give') bad(`items.json: ${it.id}.verb must be show or give`);
+  if (it.sound !== undefined && it.sound !== 'metal') bad(`items.json: ${it.id}.sound must be metal (or left out)`);
   for (const v of it.variants ?? []) {
     if (!v.flag) bad(`items.json: ${it.id}: a variant without a flag`);
+    else flagRef(v.flag, `items.json ${it.id} variant`);
     if (v.name) lineRef(v.name, `items.json ${it.id} variant ${v.flag}`);
     if (v.desc) lineRef(v.desc, `items.json ${it.id} variant ${v.flag}`);
+    if (v.inline) lineRef(v.inline, `items.json ${it.id} variant ${v.flag}`);
   }
 }
 for (let n = 1; n <= 18; n++) if (!itemIds.has(`I${n}`)) bad(`items.json: I${n} is missing (the case's items are I1-I18)`);
@@ -232,8 +256,17 @@ for (const h of itemsData.hotspots ?? []) {
     if (h.name) lineRef(h.name, where);
   } else if (h.kind === 'fixed') lineRef(h.name, `${where}.name`);
   else bad(`${where}: kind must be item or fixed`);
-  if (!Array.isArray(h.at) || h.at.length !== 3 || h.at.some((v) => typeof v !== 'number')) bad(`${where}: at must be [x, y, z]`);
+  if (h.inline !== undefined) lineRef(h.inline, `${where}.inline`);
+  if (!Array.isArray(h.at) || h.at.length !== 3 || h.at.some((v) => !Number.isFinite(v))) bad(`${where}: at must be [x, y, z]`);
+  if (h.stand !== undefined && (!Array.isArray(h.stand) || h.stand.length !== 2 || h.stand.some((v) => !Number.isFinite(v)))) bad(`${where}: stand must be [x, z]`);
+  for (const k of ['yaw', 'scale', 'withdraw']) if (h[k] !== undefined && !Number.isFinite(h[k])) bad(`${where}: ${k} must be a number`);
   if (h.reach && h.reach !== 'ground' && h.reach !== 'table') bad(`${where}: reach must be ground or table`);
+  if (h.if !== undefined) flagRef(h.if, `${where}.if`);
+  if (h.unless !== undefined) flagRef(h.unless, `${where}.unless`);
+  for (const m of h.models ?? []) {
+    if (m.if !== undefined) flagRef(m.if, `${where} model ${m.model}.if`);
+    if (m.unless !== undefined) flagRef(m.unless, `${where} model ${m.model}.unless`);
+  }
   const models = h.models?.length ? h.models.map((m) => m.model) : [h.model ?? `item_${h.item}`];
   for (const m of models) {
     modelsUsed.add(m);

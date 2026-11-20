@@ -2,42 +2,68 @@
 // __lublin.game and the real mouse, keyboard and touch:
 //   desktop (1280x800):
 //   1. the groschen by the Kraków road (I13): the mouse over it outlines and names it, the
-//      outline goes when the mouse leaves; a click: Jan walks over, bends to the ground
+//      outline and label go when the mouse leaves (the hotspot, or the page); 1a. the pick-up
+//      called off by WASD, a tap elsewhere and Esc on the way, and by WASD or a tap while he
+//      reaches, the coins staying each time; then a click: Jan walks over, bends to the ground
 //      (reach_ground), the coins leave the town and fly to the satchel button, his remark;
 //   2. at the town hall's arcade: a right-click looks at the register chest from where he
 //      stands (locked); a click on the keys (I5): he reaches across the desk (reach_table);
 //   3. cursor-as-item: the keys in hand (the cursor is their icon, the chip names them),
-//      over the chest the label says "Use ... on ..."; the click opens it (chest_open), the
-//      register appears; a click on it: the examine lines and clue C1;
-//   4. the satchel (I): the clock holds, the town ducks, the camera stays (wheel), icons are
-//      drawn; Look at Mikołaj's letter (clue C12); a tile dragged onto another combines (the
-//      wet note and the candle, given for the test: note_dry, the note's name changes); Esc;
+//      over the chest the label says "Use ... on ..." (built from lines.en.json and
+//      items.json like every label here), over Jan "Look at ..." and a click looks; the click
+//      on the chest, I pressed while his hand goes out: the use happens first and opens it
+//      (chest_open), the register appears; 3a. a conversation behind the desk ghosts it: the
+//      taken keys and the shut chest's model stay hidden (not ghosted, not back after), the
+//      ghost is not drawn twice after a flag; a click on the register: the lines and clue C1;
+//   4. the satchel (I, held down: opened once): the clock holds, the town ducks, the camera
+//      stays (wheel), icons are drawn; Look at Mikołaj's letter (clue C12); a tile dragged
+//      onto another combines (the wet note and the candle, given for the test: note_dry, the
+//      note's name changes); Esc; 4a. the item in hand put back by the chip, a right-click, Esc;
 //   5. an item on a person: the letter of appointment over an ambient citizen ("Show ... to
-//      ..."), the click: Jan walks up, the generic reaction plays by itself; a grosz to a baker
-//      buys bread (I17) if one is near enough;
+//      ..."), the click: Jan walks up, the generic reaction plays by itself; 5a. I while
+//      walking up to someone and Tab while talking: a toast, no satchel, the item in hand
+//      put back; a grosz to a baker (anywhere in town) buys bread (I17);
 //   6. the day warden (watch_day): the letter used on him before his questions starts the
 //      questioning ("first things first"); its letter step is the satchel's show (the wrong
 //      thing turned away, then the letter: letter_shown); afterwards the keys shown to him;
+//   the opening (#opening):
+//   8. the satchel opened as the warden comes up: he waits, the questioning opens once it is
+//      shut (not under it);
 //   phone (390x844, touch):
-//   7. a tap on the groschen: the card (Take / Look, 44 px), Take picks them up; a long press
-//      on the keys looks; the satchel's buttons and tiles are 44 px and inside the screen;
+//   7. a tap on the groschen: the card (Take / Look, 44 px, not over Jan), Take, the satchel
+//      button tapped while he reaches: the coins go in first; a long press on the keys looks
+//      (the contextmenu after it does not look again); the satchel's buttons and tiles are 44
+//      px and inside the screen;
 //      Use, then a tap on the chest (the letter will not open a lock); the keys from the card,
 //      the chest, a tap on the register and Look; a person shown the letter.
 //   After every part: no clock hold, camera override, satchel, item in hand, cursor icon, chip,
 //   town duck, Jan's gesture or facing left over.
 //
-// usage: node scripts/items_check.mjs [--url http://localhost:5173/] [--shots <dir>] [--only desktop|phone]
+// usage: node scripts/items_check.mjs [--url http://localhost:5173/] [--shots <dir>] [--only desktop|opening|phone]
 //   --shots: screenshots of each step (desktop and phone) into <dir>.
 // Needs the dev server (npm run dev). Takes about three minutes. Exit code 1 on any failure.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { openPage } from './lib/open-page.mjs';
+
+// The labels and toasts expected are built from the story's own data, as the game builds them.
+const STORY = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'story');
+const LINES = new Map(JSON.parse(fs.readFileSync(path.join(STORY, 'lines.en.json'), 'utf8')).map((l) => [l.id, l.text]));
+const ITEMS = JSON.parse(fs.readFileSync(path.join(STORY, 'items.json'), 'utf8'));
+const T = (id) => { if (!LINES.has(id)) throw new Error(`no line ${id}`); return LINES.get(id); };
+const fillT = (id, vars) => T(id).replace(/\{(\w+)\}/g, (_m, k) => vars[k] ?? '');
+const itemDef = (id) => ITEMS.items.find((i) => i.id === id);
+const spotDef = (id) => ITEMS.hotspots.find((h) => h.id === id);
+const NAME = (id) => T(itemDef(id).name);
+const INLINE = (id) => T(itemDef(id).inline ?? itemDef(id).name);
+const SPOT_INLINE = (id) => T(spotDef(id).inline ?? spotDef(id).name);
 
 const args = process.argv.slice(2);
 const arg = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : null; };
 const url = arg('--url') ?? 'http://localhost:5173/';
 const shots = arg('--shots');
-const only = arg('--only'); // desktop | phone: that part alone
+const only = arg('--only'); // desktop | opening | phone: that part alone
 if (shots) fs.mkdirSync(shots, { recursive: true });
 
 const fails = [];
@@ -145,7 +171,7 @@ const citizenScreen = (id) => g(`(() => { const c = __lublin.sim.citizens.find((
   const p = __lublin.renderer.worldToScreen(c.currentX, (c.y ?? 0) + 1.2, c.currentZ); return { x: p.x, y: p.y }; })()`);
 
 // ================================================================ desktop
-if (only !== 'phone') {
+if (!only || only === 'desktop') {
   const run = await openPage(url, 'hour=10', { width: 1280, height: 800, settleMs: 800 });
   page = run.page;
   await g('__lublin.audio.init(), 0');
@@ -163,12 +189,63 @@ if (only !== 'phone') {
   await page.waitForTimeout(350);
   let s = await I();
   console.log(`  hover: label ${JSON.stringify(s.label)}, outlined ${s.outlined} (${s.outlineMeshes} meshes)`);
-  if (s.label !== 'A few groschen' || s.outlined !== 'groschen' || !s.outlineMeshes) fail('hover label/outline on the groschen');
+  if (s.label !== NAME('I13') || s.outlined !== 'groschen' || !s.outlineMeshes) fail('hover label/outline on the groschen');
   await shot('desktop_hover');
   await page.mouse.move(p.x + 250, p.y - 180);
   await page.waitForTimeout(300);
   s = await I();
   if (s.label || s.outlineMeshes) fail(`label/outline left after the mouse left (${s.label}, ${s.outlineMeshes})`);
+  // the mouse leaves the page: no label left behind
+  p = await g('__lublin.game.hotspotScreen("groschen")');
+  await page.mouse.move(p.x, p.y);
+  await page.waitForTimeout(250);
+  await g('(document.documentElement.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" })), 0)');
+  await page.waitForTimeout(250);
+  if ((await I()).label) fail('hover label left after the mouse left the page');
+  await page.mouse.move(p.x + 250, p.y - 180);
+
+  // ---- 1a. calling a pick-up off: WASD, a tap elsewhere and Esc on the way; WASD and a tap
+  // while he reaches (before his hand is there); the coins stay each time
+  console.log('1a. calling a pick-up off');
+  const startPick = async () => {
+    await g('__lublin.game.teleport(-174.6, -87.2)');
+    await page.waitForTimeout(500);
+    const q = await g('__lublin.game.hotspotScreen("groschen")');
+    await page.mouse.click(q.x, q.y);
+    await page.waitForTimeout(250);
+    return (await I()).action?.kind === 'take';
+  };
+  const stayed = async (what) => {
+    await page.waitForTimeout(1800); // longer than the rest of a reach
+    const st = await I();
+    const gro = st.hotspots.find((h) => h.id === 'groschen');
+    const ok = !st.action && gro.active && !gro.taken && !st.satchel.includes('I13') && !st.janGesture;
+    console.log(`  ${what}: ${ok ? 'called off' : `NOT called off ${JSON.stringify({ action: st.action, gro, gesture: st.janGesture })}`}`);
+    if (!ok) fail(`pick-up not called off by ${what}`);
+  };
+  const untilDo = () => until('(() => { const a = __lublin.game.items().action; return a && a.phase === "do" && a.t < 0.45; })()', 20000);
+  if (!await startPick()) fail('1a: no pick-up started');
+  await page.keyboard.down('KeyW'); await page.waitForTimeout(300); await page.keyboard.up('KeyW');
+  await stayed('WASD on the way');
+  if (!await startPick()) fail('1a: no pick-up started');
+  await page.mouse.click(900, 250);
+  await stayed('a tap elsewhere on the way');
+  if (!await startPick()) fail('1a: no pick-up started');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  if ((await g('__lublin.game.jan()')).phase !== 'IDLE') fail('Esc on the way to the coins did not stop Jan');
+  await stayed('Esc on the way');
+  if (!await startPick()) fail('1a: no pick-up started');
+  if (await untilDo() < 0) fail('1a: never reached for the coins');
+  await page.keyboard.down('KeyD'); await page.waitForTimeout(250); await page.keyboard.up('KeyD');
+  await stayed('WASD while reaching');
+  if (!await startPick()) fail('1a: no pick-up started');
+  if (await untilDo() < 0) fail('1a: never reached for the coins');
+  await page.mouse.click(900, 250);
+  await stayed('a tap elsewhere while reaching');
+  await clean('pick-ups called off');
+  await g('__lublin.game.teleport(-174.6, -87.2)');
+  await page.waitForTimeout(400);
   p = await g('__lublin.game.hotspotScreen("groschen")');
   await page.mouse.click(p.x, p.y);
   if ((await I()).action?.kind !== 'take') fail('click on the groschen did not start a pick-up');
@@ -213,16 +290,76 @@ if (only !== 'phone') {
   s = await I();
   console.log(`  in hand ${s.held}, cursor ${s.cursor.slice(0, 22)}..., chip ${s.chip}; label ${JSON.stringify(s.label)}`);
   if (s.held !== 'I5' || !s.cursor.startsWith('url(') || !s.chip) fail('keys in hand: cursor / chip');
-  if (s.label !== 'Use Register keys on Register chest') fail(`use label ${s.label}`);
+  const useLabel = fillT('ui.act.use', { item: INLINE('I5'), target: SPOT_INLINE('register_chest') });
+  if (s.label !== useLabel) fail(`use label ${JSON.stringify(s.label)}, expected ${JSON.stringify(useLabel)}`);
   await shot('desktop_cursor_hotspot');
-  await page.mouse.click(p.x, p.y);
-  w = await watch();
+  // the item in hand over Jan himself: he looks at it (and keeps it)
+  const jp = await g('(() => { const j = __lublin.game.jan(); const q = __lublin.renderer.worldToScreen(j.x, 1.0, j.z); return { x: q.x, y: q.y }; })()');
+  await page.mouse.move(jp.x, jp.y);
+  await page.waitForTimeout(300);
   s = await I();
-  console.log(`  used: flags ${s.flags.join(',')}; said ${s.said.slice(-2).join(' > ')}; register ${JSON.stringify(s.hotspots.find((h) => h.id === 'register'))}`);
+  const selfLabel = fillT('ui.act.lookat', { item: INLINE('I5') });
+  if (s.label !== selfLabel) fail(`label over Jan ${JSON.stringify(s.label)}, expected ${JSON.stringify(selfLabel)}`);
+  await page.mouse.click(jp.x, jp.y);
+  await page.waitForTimeout(300);
+  s = await I();
+  console.log(`  over Jan: label ${JSON.stringify(s.label)}; click: remark ${s.remark}, in hand ${s.held}`);
+  if (s.remark !== 'jan.examine.i5.01' || s.held !== 'I5') fail('a click on Jan with the keys in hand did not look at them');
+  // the keys on the chest; the satchel opened (I) while his hand goes out: the use happens first
+  p = await g('__lublin.game.hotspotScreen("register_chest")');
+  await page.mouse.click(p.x, p.y);
+  if (await until('(() => { const a = __lublin.game.items().action; return a && a.phase === "do"; })()', 15000) < 0) fail('no reach for the chest');
+  await page.keyboard.press('i');
+  await page.waitForTimeout(400);
+  s = await I();
+  console.log(`  I while reaching for the chest: satchel ${s.open}; flags ${s.flags.join(',')}; said ${s.said.slice(-2).join(' > ')}; register ${JSON.stringify(s.hotspots.find((h) => h.id === 'register'))}`);
+  if (!s.open) fail('I during the reach did not open the satchel');
+  if (s.action) fail('the use still under way with the satchel open');
   if (!s.flags.includes('chest_open') || !s.hotspots.find((h) => h.id === 'register')?.active) fail('chest not opened by the keys');
   if (s.held || s.cursor) fail('item still in hand after the use');
+  await page.keyboard.press('Escape');
   await page.mouse.move(40, 300);
   await clean('keys used on the chest');
+
+  // ---- 3a. hidden placements stay hidden when what is in front of the camera is ghosted:
+  // a conversation behind the desk ghosts what of it stands in the way (the open chest); the
+  // taken keys and the shut chest's model
+  // (hidden by chest_open) must not come back as ghosts, nor when the ghost fades
+  console.log('3a. hidden hotspot placements and the ghosting');
+  const placed = async () => g('({ keys: __lublin.game.hotspotPlacements("keys"), chest: __lublin.game.hotspotPlacements("register_chest"), desk: __lublin.game.hotspotPlacements("desk") })');
+  const behind = await g(`(() => { const R = __lublin.renderer, yaw = R.currentRotationAngle + Math.PI / 4;
+    return { x: 1.08 - Math.sin(yaw) * 0.9, z: 4.33 - Math.cos(yaw) * 0.9 }; })()`);
+  await g(`__lublin.game.teleport(${behind.x}, ${behind.z})`);
+  await page.waitForTimeout(500);
+  const partner = await ambientNear(behind.x, behind.z, 60);
+  if (!partner) fail('3a: nobody to talk to near the desk');
+  else {
+    await g(`__lublin.game.talk(${JSON.stringify(partner.id)}, true)`);
+    await page.waitForTimeout(900);
+    let pl = await placed();
+    const all = (x) => [...x.desk, ...x.chest, ...x.keys];
+    const ghosted = all(pl).filter((q) => q.cut).length;
+    console.log(`  talking behind the desk: desk ${JSON.stringify(pl.desk)}; keys ${JSON.stringify(pl.keys)}; chest ${JSON.stringify(pl.chest)}`);
+    if (!ghosted) fail('3a: nothing of the desk ghosted from behind it (the check does not reach the case)');
+    for (const q of [...pl.keys, pl.chest[0]]) if (!q.hidden || q.cut || q.drawn) fail(`3a: a hidden placement ${q.i} drawn or ghosted ${JSON.stringify(q)}`);
+    if (!pl.chest[1] || pl.chest[1].hidden) fail('3a: the open chest is hidden');
+    // a flag changes while the desk is ghosted: the story's refresh must not show its batch copy
+    await g('__lublin.game.setFlag("items_check.refresh")');
+    await page.waitForTimeout(100);
+    pl = await placed();
+    if (all(pl).some((q) => q.cut && q.drawn)) fail('3a: a ghosted placement drawn in the batches too after a refresh');
+    await g('__lublin.game.close()');
+    await page.waitForTimeout(1200); // the ghosts fade back
+    pl = await placed();
+    console.log(`  after: desk ${JSON.stringify(pl.desk)}; keys ${JSON.stringify(pl.keys)}; chest ${JSON.stringify(pl.chest)}`);
+    for (const q of [...pl.keys, pl.chest[0]]) if (q.drawn || q.cut) fail(`3a: hidden placement ${q.i} back after the ghost faded ${JSON.stringify(q)}`);
+    if (pl.desk.some((q) => !q.drawn || q.cut)) fail('3a: the desk not back in the batches');
+    if (!pl.chest[1]?.drawn) fail('3a: the open chest is not drawn');
+  }
+  await page.mouse.move(40, 300);
+  await clean('ghosting checked');
+  await g('__lublin.game.teleport(1.6, 6.6)');
+  await page.waitForTimeout(600);
   p = await g('__lublin.game.hotspotScreen("register")');
   await page.mouse.click(p.x, p.y);
   await until('__lublin.game.items().remark === "jan.examine.register.02"', 20000);
@@ -240,9 +377,15 @@ if (only !== 'phone') {
   console.log('4. the satchel');
   const camBefore = await g('({ zoom: __lublin.renderer.zoom })');
   await page.mouse.move(640, 300);
-  await page.keyboard.press('i');
-  await page.waitForTimeout(800);
+  // I held down: it opens once (the key's repeats do not shut it again)
+  await page.keyboard.down('i');
+  await page.waitForTimeout(120);
+  await page.keyboard.down('i'); // a repeat
+  await page.keyboard.down('i');
+  await page.keyboard.up('i');
+  await page.waitForTimeout(700);
   s = await I();
+  if (!s.open) fail('I held down: the satchel did not stay open');
   const a1 = await g('__lublin.audio.debugState()');
   await page.mouse.wheel(0, -400);
   await page.waitForTimeout(300);
@@ -281,6 +424,21 @@ if (only !== 'phone') {
   await page.keyboard.press('Escape');
   await clean('satchel closed (Esc)');
 
+  // ---- 4a. the item in hand put back: the chip's button, a right-click, Esc
+  console.log('4a. putting the item in hand back');
+  for (const how of ['chip', 'right-click', 'Esc']) {
+    await g('__lublin.game.hold("I1")');
+    await page.waitForTimeout(250);
+    if (how === 'chip') await page.click('.hold-drop');
+    else if (how === 'right-click') await page.mouse.click(700, 300, { button: 'right' });
+    else await page.keyboard.press('Escape');
+    await page.waitForTimeout(250);
+    s = await I();
+    console.log(`  ${how}: in hand ${s.held}, chip ${s.chip}, cursor ${s.cursor ? 'icon' : 'none'}`);
+    if (s.held || s.chip || s.cursor) fail(`${how} did not put the item back`);
+  }
+  await clean('item put back');
+
   // ---- 5. an item on a person
   console.log('5. an item on a person');
   const j = await g('__lublin.game.jan()');
@@ -296,8 +454,9 @@ if (only !== 'phone') {
     await page.mouse.move(p.x, p.y);
     await page.waitForTimeout(400);
     s = await I();
+    const showLabel = fillT('ui.act.show', { item: INLINE('I1'), who: person.name });
     console.log(`  over ${person.name} (${person.trade}): label ${JSON.stringify(s.label)}`);
-    if (s.label !== `Show Letter of appointment to ${person.name}`) fail(`show label ${s.label}`);
+    if (s.label !== showLabel) fail(`show label ${JSON.stringify(s.label)}, expected ${JSON.stringify(showLabel)}`);
     await shot('desktop_cursor_person');
     await page.mouse.click(p.x, p.y);
     const t = await until('__lublin.game.dialogue().state === "open"', 25000);
@@ -311,20 +470,66 @@ if (only !== 'phone') {
     await page.mouse.move(40, 300);
     await clean('item shown to a person');
   }
-  // a grosz for bread
+  // the satchel asked for while walking up to someone, and while talking: a toast, no satchel;
+  // an item in hand goes back when a conversation starts
+  console.log('5a. the satchel while walking up to someone and while talking');
+  {
+    const jj = await g('__lublin.game.jan()');
+    const far = await g(`(() => { const L = __lublin, sim = L.sim;
+      const c = sim.citizens.filter((c) => !c.hidden && !c.controlled && L.game.availability(c.id) === null && c.name !== 'Mszczuj'
+          && !/halberdier|watch|guard|groom|postilion/i.test(c.trade || ''))
+        .map((c) => ({ id: c.id, d: Math.hypot(c.currentX - ${jj.x}, c.currentZ - ${jj.z}) })).filter((c) => c.d > 9 && c.d < 30)
+        .sort((a, b) => a.d - b.d);
+      return c[0]?.id ?? null; })()`);
+    if (!far) fail('5a: nobody 9-30 m away to walk up to');
+    else {
+      await g('__lublin.game.hold("I2")');
+      await g(`__lublin.game.talk(${JSON.stringify(far)})`);
+      await page.waitForTimeout(300);
+      await page.keyboard.press('i');
+      await page.waitForTimeout(300);
+      let d = await g('__lublin.game.dialogue()');
+      s = await I();
+      const toast1 = await g('__lublin.game.toast()');
+      console.log(`  I on the way: conversation ${d.state}, satchel ${s.open}, toast ${JSON.stringify(toast1)}, in hand ${s.held}`);
+      if (d.state !== 'approach' || s.open) fail('I during the walk up: the walk-up dropped or the satchel opened');
+      if (toast1 !== T('ui.satchel.busy')) fail(`I during the walk up: toast ${JSON.stringify(toast1)}`);
+      if (s.held) fail('an item still in hand while walking up to someone');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(300);
+      if ((await g('__lublin.game.dialogue()')).state !== 'idle') fail('Esc did not call the walk-up off');
+      await g('__lublin.game.hold("I2")');
+      await g(`__lublin.game.talk(${JSON.stringify(far)}, true)`);
+      await page.waitForTimeout(500);
+      s = await I();
+      if (s.held || s.chip) fail('an item still in hand in a conversation');
+      await page.keyboard.press('Tab');
+      await page.waitForTimeout(300);
+      d = await g('__lublin.game.dialogue()');
+      s = await I();
+      const toast2 = await g('__lublin.game.toast()');
+      console.log(`  Tab while talking: conversation ${d.state}, satchel ${s.open}, toast ${JSON.stringify(toast2)}`);
+      if (d.state !== 'open' || s.open || toast2 !== T('ui.satchel.busy')) fail('Tab in a conversation');
+      await g('__lublin.game.close()');
+      await clean('the satchel refused while talking');
+    }
+  }
+  // a grosz for bread (a baker anywhere in town: Jan is put down beside them)
   const jb = await g('__lublin.game.jan()');
-  const baker = await ambientNear(jb.x, jb.z, 260, 'baker');
-  if (baker) {
+  const baker = await ambientNear(jb.x, jb.z, 5000, 'baker');
+  if (!baker) fail('no baker standing free to sell a loaf');
+  else {
     await g(`__lublin.game.teleport(${baker.x + 2}, ${baker.z + 2})`);
     await page.waitForTimeout(600);
     const ok = await g(`__lublin.game.useOn(${JSON.stringify(baker.id)}, "I13")`);
     await until('__lublin.game.dialogue().state === "open"', 25000);
     await until('__lublin.game.dialogue().state === "idle"', 25000);
     s = await I();
-    console.log(`  a grosz to ${baker.name} (${baker.trade}): ${ok}; satchel ${s.satchel.join(',')}`);
+    const hist = (await g('__lublin.game.dialogue()')).history;
+    console.log(`  a grosz to ${baker.name} (${baker.trade}): ${ok}; satchel ${s.satchel.join(',')}; ${hist.join(' > ')}`);
     if (!s.satchel.includes('I17')) fail('no bread for a grosz');
     await clean('bread bought');
-  } else console.log('  (no baker standing near enough: bread skipped)');
+  }
 
   // ---- 6. the day warden
   console.log('6. the day warden');
@@ -370,8 +575,51 @@ if (only !== 'phone') {
   await run.browser.close();
 }
 
+// ================================================================ the opening (#opening)
+// The satchel open when the warden comes up to question Jan: he waits until it is shut, then
+// the questioning opens (not under the satchel). The items hint does not show before the
+// opening is over.
+if (!only || only === 'opening') {
+  console.log('8. the opening: the satchel open as the warden hails Jan');
+  const run = await openPage(url, 'opening', { width: 1280, height: 800, settleMs: 800 });
+  page = run.page;
+  await g('__lublin.audio.init(), 0');
+  if (await until('__lublin.game.opening().phase === "hail"', 20000) < 0) fail('opening: the warden never set off');
+  await page.mouse.move(640, 300);
+  await page.keyboard.press('i');
+  await page.waitForTimeout(300);
+  let s = await I();
+  if (!s.open) fail('opening: I did not open the satchel before the questioning');
+  // he walks up and waits: no conversation under the satchel
+  let opened = false;
+  for (let k = 0; k < 40; k++) {
+    const d = await g('__lublin.game.dialogue()');
+    if (d.state === 'open') { opened = true; break; }
+    await page.waitForTimeout(200);
+  }
+  const waiting = await g('(() => { const o = __lublin.game.opening(); const w = __lublin.sim.citizens.find((c) => c.id === o.warden); const j = __lublin.game.jan(); return { phase: o.phase, d: Math.hypot(w.currentX - j.x, w.currentZ - j.z) }; })()');
+  s = await I();
+  console.log(`  satchel open 8 s: conversation opened ${opened}; satchel ${s.open}; warden ${JSON.stringify(waiting)}`);
+  if (opened) fail('opening: the questioning opened under the satchel');
+  if (!s.open) fail('opening: the satchel closed by itself');
+  await page.keyboard.press('Escape');
+  const t = await until('__lublin.game.dialogue().state === "open"', 12000);
+  const d = await g('__lublin.game.dialogue()');
+  s = await I();
+  console.log(`  satchel shut: questioning after ${t} ms (knot ${d.knot}); satchel ${s.open}`);
+  if (t < 0 || d.knot !== 'watch_day') fail('opening: the questioning did not open once the satchel was shut');
+  if (s.open) fail('opening: satchel open in the questioning');
+  const toasts = await g('__lublin.game.toast()');
+  if (toasts && toasts === T('hint.items.keys')) fail('opening: the items hint over the opening');
+  await g('__lublin.game.close()');
+  await page.waitForTimeout(600);
+  problemsAll.push(...run.problems);
+  failedAny ||= run.failed();
+  await run.browser.close();
+}
+
 // ================================================================ phone
-if (only !== 'desktop') {
+if (!only || only === 'phone') {
   console.log('7. phone (390x844, touch)');
   const run = await openPage(url, 'hour=10', { width: 390, height: 844, settleMs: 800, touch: true });
   page = run.page;
@@ -389,12 +637,27 @@ if (only !== 'desktop') {
   console.log(`  tap: card ${s.card}, outlined ${s.outlined}; Take ${cardBtn.w}x${cardBtn.h}, Look ${cardLook.w}x${cardLook.h}, close ${cardClose.w}x${cardClose.h}`);
   if (s.card !== 'groschen' || s.outlined !== 'groschen') fail('phone: tap on the groschen did not open its card');
   for (const [n, r] of [['Take', cardBtn], ['Look', cardLook], ['close', cardClose]]) if (r.w < 44 || r.h < 44) fail(`phone: card ${n} ${r.w}x${r.h} < 44`);
+  // the card must not cover Jan
+  const cardBox = await size('.hot-card');
+  const janBox = await g(`(() => { const j = __lublin.game.jan(), R = __lublin.renderer;
+    const a = R.worldToScreen(j.x, 0, j.z), b = R.worldToScreen(j.x, 1.9, j.z); return { x: a.x, top: b.y, feet: a.y }; })()`);
+  const covers = janBox.x > cardBox.x && janBox.x < cardBox.r && janBox.top < cardBox.b && janBox.feet > cardBox.y;
+  console.log(`  card ${Math.round(cardBox.x)},${Math.round(cardBox.y)} - ${Math.round(cardBox.r)},${Math.round(cardBox.b)}; Jan x ${Math.round(janBox.x)} from ${Math.round(janBox.top)} to ${Math.round(janBox.feet)}${covers ? ' (covered)' : ''}`);
+  if (covers) fail('phone: the hotspot card covers Jan');
   await shot('phone_hover');
   await page.tap('.hot-card .hc-primary');
-  await watch(async (gest) => { if (gest === 'reach_ground') { await page.waitForTimeout(250); await shot('phone_pickup'); } },
-    async () => { await page.waitForTimeout(260); await shot('phone_fly'); });
+  // the satchel button tapped while his hand goes down: the coins go in first
+  if (await until('(() => { const a = __lublin.game.items().action; return a && a.phase === "do"; })()', 20000) < 0) fail('phone: no reach for the coins');
+  await page.waitForTimeout(150);
+  await shot('phone_pickup');
+  await page.tap('.satchel-btn');
+  await page.waitForTimeout(500);
   s = await I();
-  if (!s.satchel.includes('I13')) fail('phone: Take did not pick the groschen up');
+  console.log(`  satchel tapped while reaching: open ${s.open}, satchel ${s.satchel.join(',')}, selected ${s.selected}, coins taken ${s.hotspots.find((h) => h.id === 'groschen')?.taken}, action ${JSON.stringify(s.action)}`);
+  if (!s.open || !s.satchel.includes('I13') || s.selected !== 'I13') fail('phone: the satchel during the reach lost the pick-up');
+  if (!s.hotspots.find((h) => h.id === 'groschen')?.taken) fail('phone: the coins still in the town');
+  if (!s.said.includes('jan.take.i13.01')) fail('phone: no pick-up remark');
+  await page.tap('.sat-close');
   await clean('phone: groschen');
   // the arcade: a long press looks
   await g('__lublin.game.teleport(0.7, 4.8)');
@@ -409,6 +672,11 @@ if (only !== 'desktop') {
   s = await I();
   console.log(`  long press on the keys: remark ${s.remark}`);
   if (!s.said.includes('jan.examine.keys.01')) fail('phone: long press did not look');
+  // Android follows a long press with a contextmenu event: it must not look a second time
+  const saidN = s.said.length;
+  await g(`(document.getElementById('viewport-container').dispatchEvent(new MouseEvent('contextmenu', { clientX: ${p.x}, clientY: ${p.y}, bubbles: true, cancelable: true })), 0)`);
+  await page.waitForTimeout(300);
+  if ((await I()).said.length !== saidN) fail('phone: the contextmenu after a long press looked again');
   // the satchel: sizes
   await page.tap('.satchel-btn');
   await page.waitForTimeout(700);
