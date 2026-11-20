@@ -17,7 +17,8 @@
     "name": "",
     "trade": "",
     "ambient": true,
-    "voiceDescription": "Any townsperson repeating town talk (rumours). Lowered, confiding tone. One neutral adult voice; the game shows the name and trade of whoever says it."
+    "voiceDescription": "Any townsperson repeating town talk (rumours). Lowered, confiding tone. A man's and a woman's voice (voice.variants m / f); the game picks by who says it, and shows their name and trade.",
+    "variants": { "m": { "voiceId": "" }, "f": { "voiceId": "" } }
   },
   {
     "id": "ambient_guard",
@@ -45,14 +46,16 @@
     "name": "",
     "trade": "",
     "ambient": true,
-    "voiceDescription": "A guild craftsman or craftswoman at work: busy, practical, proud of the trade. Adult; either sex (the game picks by citizen)."
+    "voiceDescription": "A guild craftsman or craftswoman at work: busy, practical, proud of the trade. Adult; a man's and a woman's voice (voice.variants m / f), the game picks by citizen.",
+    "variants": { "m": { "voiceId": "" }, "f": { "voiceId": "" } }
   },
   {
     "id": "ambient_food",
     "name": "",
     "trade": "",
     "ambient": true,
-    "voiceDescription": "A baker, brewer or butcher selling at the window: loud enough to carry, cheerful under strain. Adult; either sex."
+    "voiceDescription": "A baker, brewer or butcher selling at the window: loud enough to carry, cheerful under strain. Adult; a man's and a woman's voice (voice.variants m / f), the game picks by citizen.",
+    "variants": { "m": { "voiceId": "" }, "f": { "voiceId": "" } }
   },
   {
     "id": "ambient_labour",

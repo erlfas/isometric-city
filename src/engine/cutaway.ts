@@ -16,7 +16,8 @@ import type { PlacedPart, StaticBatches } from './static-batches';
  * The copy's shadow is drawn uncut (the shadow pass ignores the shader changes), so the
  * roof keeps the interior in shade. An occluder (a building between the camera and the
  * person you watch) uses the same copy with cutY far below ground: the whole building
- * dithers to `fade`.
+ * dithers to `fade` (one ghosted for a conversation only inside the speakers' screen
+ * rectangle: `rect`, setRect).
  *
  * The building being looked into (`furnish`) also gets its furniture, plank floors and
  * ladders from `furniture` (interiors.ts), drawn with the same shader, so they fade with it.
@@ -43,13 +44,24 @@ export interface CutTarget {
   fill?: THREE.Vector3;
   /** Draw the furniture too (the building being looked into, not one merely in the way). */
   furnish?: boolean;
+  /** Fade only inside the screen rectangle set by setRect (with a soft edge round it): an
+   *  occluder ghosted for a conversation stays solid away from the speakers. */
+  rect?: boolean;
+}
+
+interface Uniforms {
+  uCutY: { value: number }; uFade: { value: number }; uFill: { value: THREE.Vector3 }; uFillI: { value: number };
+  /** Screen rectangle (drawing-buffer px, GL origin bottom-left: x0, y0, x1, y1), shared by all views. */
+  uRect: { value: THREE.Vector4 };
+  /** 1: this view fades only inside uRect. */
+  uRectOn: { value: number };
 }
 
 interface View {
   group: THREE.Group;
   materials: THREE.Material[];
   made: Map<string, THREE.Material>;
-  u: { uCutY: { value: number }; uFade: { value: number }; uFill: { value: THREE.Vector3 }; uFillI: { value: number } };
+  u: Uniforms;
   fade: number;
   target: number;
   fillI: number;
@@ -73,6 +85,8 @@ uniform float uCutY;
 uniform float uFade;
 uniform vec3 uFill;
 uniform float uFillI;
+uniform vec4 uRect;
+uniform float uRectOn;
 varying vec3 vCutW;
 varying vec3 vCutN;
 float cutBayer(vec2 p) {
@@ -81,8 +95,15 @@ float cutBayer(vec2 p) {
   return (m[q.x + q.y * 4] + 0.5) / 16.0;
 }
 `;
+/** Soft edge (drawing-buffer px) round the setRect rectangle. */
+const RECT_SOFT = 48;
 const FRAG_CLIP = /* glsl */ `
-if (vCutW.y > uCutY && cutBayer(gl_FragCoord.xy) < uFade) discard;
+float cutF = uFade;
+if (uRectOn > 0.5) {
+  vec2 cutO = max(uRect.xy - gl_FragCoord.xy, gl_FragCoord.xy - uRect.zw);
+  cutF *= 1.0 - smoothstep(0.0, ${RECT_SOFT.toFixed(1)}, max(cutO.x, cutO.y));
+}
+if (vCutW.y > uCutY && cutBayer(gl_FragCoord.xy) < cutF) discard;
 bool cutFloor = false;
 `;
 const FRAG_COLOR = (wall: THREE.Color, floor: THREE.Color) => /* glsl */ `
@@ -116,6 +137,8 @@ export class Cutaway {
   private statics: StaticBatches;
   /** Set by the renderer once the furniture model is loaded. */
   furniture: FurnitureOf | null = null;
+  /** The `rect` targets' screen rectangle (setRect), one for all views. */
+  private rect = { value: new THREE.Vector4(-1e5, -1e5, 1e5, 1e5) };
 
   constructor(scene: THREE.Scene, statics: StaticBatches) {
     this.scene = scene;
@@ -131,7 +154,8 @@ export class Cutaway {
   prewarm(renderer: THREE.WebGLRenderer, camera: THREE.Camera, extra: readonly PlacedPart[] = []): Promise<void> {
     const tmp = new THREE.Scene();
     const seen = new Set<THREE.Material>();
-    const u: View['u'] = { uCutY: { value: OFF }, uFade: { value: 0 }, uFill: { value: new THREE.Vector3() }, uFillI: { value: 0 } };
+    const u: Uniforms = { uCutY: { value: OFF }, uFade: { value: 0 }, uFill: { value: new THREE.Vector3() }, uFillI: { value: 0 },
+      uRect: this.rect, uRectOn: { value: 0 } };
     const lists: (readonly PlacedPart[])[] = [extra];
     for (let i = 0; i < this.statics.placements.length; i++) lists.push(this.statics.partsOfPlacement(i));
     for (const list of lists) {
@@ -148,6 +172,11 @@ export class Cutaway {
       }
     }
     return renderer.compileAsync(tmp, camera, this.scene).then(() => undefined);
+  }
+
+  /** Screen rectangle (drawing-buffer px, GL origin bottom-left) the `rect` targets fade in. */
+  setRect(x0: number, y0: number, x1: number, y1: number): void {
+    this.rect.value.set(x0, y0, x1, y1);
   }
 
   /** How many placements are cut away now (including ones fading back). */
@@ -174,6 +203,7 @@ export class Cutaway {
       }
       v.target = t.fade;
       v.u.uCutY.value = t.cutY;
+      v.u.uRectOn.value = t.rect ? 1 : 0;
       if (t.fill) { v.u.uFill.value.copy(t.fill); v.fillTarget = 1; } else v.fillTarget = 0;
     }
     for (const [i, v] of this.views) if (!targets.has(i)) { v.target = 0; v.fillTarget = 0; }
@@ -193,6 +223,7 @@ export class Cutaway {
   private make(i: number): View {
     const u = {
       uCutY: { value: OFF }, uFade: { value: 0 }, uFill: { value: new THREE.Vector3(0, OFF, 0) }, uFillI: { value: 0 },
+      uRect: this.rect, uRectOn: { value: 0 },
     };
     const group = new THREE.Group();
     group.matrixAutoUpdate = false;
@@ -230,7 +261,7 @@ export class Cutaway {
   }
 
   /** A copy of a batch material with the placement's tint and the cutaway shader inputs. */
-  private material(base: THREE.Material, tint: THREE.Color, u: View['u']): THREE.Material {
+  private material(base: THREE.Material, tint: THREE.Color, u: Uniforms): THREE.Material {
     if (base.transparent) return base; // glass panes etc.: leave as they are
     const m = base.clone();
     const c = (m as THREE.MeshStandardMaterial).color;
@@ -245,7 +276,7 @@ export class Cutaway {
   }
 }
 
-function cutShader(u: View['u']) {
+function cutShader(u: Uniforms) {
   return (shader: THREE.WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, u);
     shader.vertexShader = VERT_HEAD + shader.vertexShader.replace('#include <project_vertex>',

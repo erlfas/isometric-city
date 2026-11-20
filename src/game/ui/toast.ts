@@ -5,16 +5,20 @@ import type { ThreeIsometricRenderer } from '../../engine/three-renderer';
 const SHOW = 4.5;
 
 /**
- * A short message above Jan's head (the gate watch, later hints): plain DOM, one at a time,
- * kept over him each frame while shown.
+ * A short message above Jan's head (the gate watch, hints, why a talk cannot start), or over
+ * someone else (the warden calling after him), or under Jan's feet (his first thought, which
+ * must not hide the wagon behind him): plain DOM, one at a time, kept in place each frame.
  */
 export class Toast {
   readonly el: HTMLDivElement;
   private left = 0;
+  private jan: Citizen;
   private who: Citizen;
+  private below = false;
 
-  constructor(who: Citizen, parent: HTMLElement = document.body) {
-    this.who = who;
+  constructor(jan: Citizen, parent: HTMLElement = document.body) {
+    this.jan = jan;
+    this.who = jan;
     const el = document.createElement('div');
     el.className = 'jan-toast';
     el.style.display = 'none';
@@ -22,7 +26,9 @@ export class Toast {
     this.el = el;
   }
 
-  show(text: string): void {
+  show(text: string, opts: { who?: Citizen; below?: boolean } = {}): void {
+    this.who = opts.who ?? this.jan;
+    this.below = !!opts.below;
     this.el.textContent = text;
     this.el.style.display = '';
     this.el.style.opacity = '1';
@@ -36,11 +42,12 @@ export class Toast {
     this.left -= dt;
     if (this.left <= 0) { this.el.style.display = 'none'; return; }
     const c = this.who;
-    const p = renderer.worldToScreen(c.currentX ?? 0, (c.y ?? 0) + 2.4, c.currentZ ?? 0);
+    const p = renderer.worldToScreen(c.currentX ?? 0, (c.y ?? 0) + (this.below ? -0.15 : 2.4), c.currentZ ?? 0);
     this.el.style.opacity = String(Math.min(1, this.left / 0.6));
-    // kept on screen when he stands near its edge (a narrow phone)
+    // kept on screen when they stand near its edge (a narrow phone)
     const half = this.el.offsetWidth / 2 + 6;
     const x = Math.min(window.innerWidth - half, Math.max(half, p.x));
-    this.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(p.y)}px) translate(-50%, -100%)`;
+    const lift = this.below ? '0%' : '-100%';
+    this.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(p.y)}px) translate(-50%, ${lift})`;
   }
 }

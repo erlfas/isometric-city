@@ -3,8 +3,11 @@
 // wagon at its 10:00 stop. The warden questions him; it is the dialogue tutorial (advance,
 // numbered choices, Esc). Jan shows the letter of appointment (I1: a choice until M3, then the
 // item), is pointed to the town hall and hears the first word of the drowned scribe.
+// Every line waits for the player (# pace:click, the default for story conversations).
+// Ended early (Esc), it starts again from the top the next time (e1_done is set only at the end).
 
 === watch_day ===
+# pace:click
 { e1_done: -> after }
 watch.day.e1.hail.01 # hint:hint.advance
 watch.day.e1.hail.02 # hint:hint.choose
@@ -44,7 +47,8 @@ watch.day.e1.way.02
     watch.day.e1.drowned.01 # gesture:cross
     watch.day.e1.drowned.02
     watch.day.e1.drowned.03 # gesture:turn_away
-    jan.e1.ask.scribe.02
+    // Jan's own thought, not said to the warden: a toast over him.
+    jan.e1.ask.scribe.02 # thought
     -> way
 + [choice.e1.thanks]
     jan.e1.thanks.01

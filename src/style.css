@@ -999,6 +999,7 @@ button.active {
   cursor: pointer;
 }
 .citizen-card .cc-talk:hover { background: #3a2c1e; }
+.citizen-card .cc-talk:disabled { opacity: 0.45; cursor: not-allowed; background: none; }
 .citizen-card .cc-close {
   position: absolute;
   top: 4px;
@@ -1044,8 +1045,9 @@ body.in-dialogue #touch-hint { display: none !important; }
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.5s ease;
-  background: radial-gradient(ellipse 34vmax 28vmax at var(--fx, 50%) var(--fy, 40%),
-    rgba(10, 7, 4, 0) 0%, rgba(10, 7, 4, 0) 45%, rgba(10, 7, 4, 0.42) 100%);
+  /* the pair stays clear; the crowd around them falls back into the dusk */
+  background: radial-gradient(ellipse 26vmax 22vmax at var(--fx, 50%) var(--fy, 40%),
+    rgba(10, 7, 4, 0) 0%, rgba(10, 7, 4, 0) 38%, rgba(10, 7, 4, 0.62) 100%);
 }
 .dlg-dim.open { opacity: 1; }
 .dlg {
@@ -1064,6 +1066,9 @@ body.in-dialogue #touch-hint { display: none !important; }
   border-radius: 8px;
   box-shadow: 0 6px 28px rgba(0, 0, 0, 0.7);
   color: var(--text-main);
+  max-height: 60vh;
+  overflow-y: auto;
+  outline: none;
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.3s ease, transform 0.3s ease, visibility 0s linear 0.3s;
@@ -1121,20 +1126,65 @@ body.in-dialogue #touch-hint { display: none !important; }
   from { opacity: 0; transform: translateX(-6px); }
   to { opacity: 1; transform: none; }
 }
-.dlg-choices { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.dlg-choices li {
+.dlg-choices { margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.dlg-choices:empty { display: none; }
+.dlg-choices button {
   display: flex;
+  align-items: center;
   gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  margin: 0;
   padding: 6px 10px;
   border: 1px solid var(--panel-border);
   border-radius: 4px;
   background: #2a2017;
+  box-shadow: none;
   color: var(--gold-light);
+  font: inherit;
   font-size: 14px;
   line-height: 1.35;
+  text-align: left;
   cursor: pointer;
 }
-.dlg-choices li:hover { background: #3a2c1e; border-color: var(--gold-dark); }
+.dlg-choices button:hover,
+.dlg-choices button:focus-visible { background: #3a2c1e; border-color: var(--gold-dark); outline: none; }
+.dlg-log { display: none; }
+.dlg.backlog .dlg-log {
+  display: block;
+  max-height: 34vh;
+  overflow-y: auto;
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border-left: 2px solid var(--gold-dark);
+  background: rgba(0, 0, 0, 0.25);
+  font-family: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
+  font-size: 14px;
+  line-height: 1.4;
+  color: #d9ccaa;
+}
+.dlg-log p { margin: 0 0 4px; }
+.dlg-log-name { color: var(--gold-light); font-weight: 700; }
+.dlg.backlog .dlg-text,
+.dlg.backlog .dlg-choices,
+.dlg.backlog .dlg-hint { display: none; }
+.dlg-back {
+  position: absolute;
+  top: 34px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: 16px;
+  cursor: pointer;
+  visibility: hidden;
+}
+.dlg-back:hover, .dlg-close:hover { color: var(--gold-light); }
 .dlg-num { color: var(--gold-primary); font-weight: 700; min-width: 1.4em; }
 .dlg-hint {
   margin-top: 8px;
@@ -1162,7 +1212,8 @@ body.in-dialogue #touch-hint { display: none !important; }
   right: 14px;
   bottom: 10px;
   color: var(--gold-primary);
-  font-size: 16px;
+  font-size: 22px;
+  line-height: 1;
   animation: dlg-pulse 1.2s ease-in-out infinite;
 }
 @keyframes dlg-pulse { 50% { opacity: 0.35; } }
@@ -1184,6 +1235,19 @@ body.in-dialogue #touch-hint { display: none !important; }
   .dlg-portrait { width: 64px; height: 64px; }
   .dlg-initial { font-size: 28px; }
   .dlg-text { font-size: 14px; line-height: 1.4; min-height: 2.8em; }
-  .dlg-choices li { font-size: 13px; padding: 7px 8px; }
+  .dlg-choices button { font-size: 13px; padding: 7px 8px; }
   .dlg-hint { font-size: 11px; }
+}
+/* Touch: every target a finger's width (44 px) */
+@media (pointer: coarse) {
+  .dlg { padding-right: 50px; }
+  .dlg-choices { gap: 6px; }
+  .dlg-choices button { min-height: 44px; }
+  .dlg-close { top: 2px; right: 2px; width: 44px; height: 44px; font-size: 16px; }
+  .dlg-back { top: 48px; right: 2px; width: 44px; height: 44px; font-size: 18px; }
+}
+/* A phone on its side: no room for the portrait; the pair stays framed above the panel */
+@media (max-height: 520px) and (orientation: landscape) {
+  .dlg-portrait { display: none; }
+  .dlg { max-height: 55vh; }
 }

@@ -8,7 +8,14 @@
 //   # speaker:<id>          who says it, when not the line's own speaker (story/speakers.json)
 //   # gesture:<name>[@place] the speaker plays a one-off gesture: nod, shrug, cross, point,
 //                           turn_away; point@<place> turns to point at a named place first
-//   # hint:<line id>        a controls hint shown under the line (the tutorial)
+//   # hint:<line id>        a controls hint shown under the line (the tutorial); the game shows
+//                           <id>.touch or <id>.keys for the device when both exist. A line with
+//                           a hint waits for the player.
+//   # thought               Jan thinks it: a toast over him, not a line in the panel
+// Tags at the top of a knot (they come with its first line):
+//   # pace:click | auto     click: every line waits for a click, tap or Space (the default for
+//                           story speakers); auto: lines go on after their voice or reading time
+//                           (the default for ambient chatter)
 //
 // Entry points (src/game/story.ts): one knot per story speaker (speakers.json "knot"),
 // `ambient(group, period)` for everyone else, `show_something(who)` for the standing

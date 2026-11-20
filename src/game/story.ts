@@ -21,9 +21,15 @@ export interface StoryLine {
   speaker: string | null;
   gesture: { name: string; at: string | null } | null;
   hint: string | null;
+  /** `# pace:click` (each line waits for a click, tap or Space) or `# pace:auto` (lines go on
+   *  after their voice or reading time), from here to the end of the conversation. Put at the
+   *  top of a knot, it comes with the knot's first line. */
+  pace: 'click' | 'auto' | null;
+  /** `# thought`: Jan thinks it (a toast over him), it is not said to anyone. */
+  thought: boolean;
 }
 
-export type AmbientGroup = 'guard' | 'merchant' | 'clergy' | 'craft' | 'food' | 'labour' | 'stable';
+export type AmbientGroup = 'guard' | 'merchant' | 'clergy' | 'craft' | 'baker' | 'brewer' | 'butcher' | 'labour' | 'stable';
 
 /** Which generic replies a citizen gives (story/ambient.ink), by trade. */
 export function ambientGroup(c: Citizen): AmbientGroup {
@@ -32,14 +38,19 @@ export function ambientGroup(c: Citizen): AmbientGroup {
   if (/groom|farrier|stablemaster|hay boy|saddler|postilion/.test(t)) return 'stable';
   if (/merchant|factor/.test(t)) return 'merchant';
   if (/friar|vicar|priest|brother|monk/.test(t)) return 'clergy';
-  if (/baker|brewer|butcher|miller/.test(t)) return 'food';
+  if (/baker|miller/.test(t)) return 'baker';
+  if (/brewer|maltster/.test(t)) return 'brewer';
+  if (/butcher/.test(t)) return 'butcher';
   if (/quarry|woodcutter|bog|collier|smelter|carter|laborer|labourer/.test(t)) return 'labour';
   return 'craft';
 }
 
-/** Part of the day for the generic replies. */
-export function period(hour: number): 'morning' | 'afternoon' | 'evening' {
-  return hour >= 5 && hour < 12 ? 'morning' : hour >= 12 && hour < 17 ? 'afternoon' : 'evening';
+export type Period = 'morning' | 'afternoon' | 'evening' | 'night';
+
+/** Part of the day for the generic replies: night from compline (21) to matins (5). */
+export function period(hour: number): Period {
+  const h = ((hour % 24) + 24) % 24;
+  return h >= 5 && h < 12 ? 'morning' : h >= 12 && h < 17 ? 'afternoon' : h >= 17 && h < 21 ? 'evening' : 'night';
 }
 
 export class GameStory {
@@ -72,6 +83,18 @@ export class GameStory {
     return new GameStory(json);
   }
 
+  /** When the game began: the sim's unwrapped clock and the hour of the day then (day 1). */
+  private start = { clock: 0, hour: 10 };
+
+  /** The game starts now (day 1): `clock` = sim.clockHours, `hour` = sim.simTimeHours. */
+  setStart(clock: number, hour: number): void { this.start = { clock, hour }; }
+
+  /** The day (1 = the arrival) at a sim clock reading (unwrapped hours). */
+  dayAt(clock: number): number {
+    return 1 + Math.floor((this.start.hour + clock - this.start.clock) / 24);
+  }
+
+  /** Keep Ink's `day` and `hour` current. */
   setClock(day: number, hour: number): void {
     this.story.variablesState['day'] = day;
     this.story.variablesState['hour'] = Math.round(hour * 100) / 100;
@@ -110,22 +133,27 @@ export class GameStory {
    *  flow, with its choices, is untouched). */
   aside(knot: string, args: (string | number)[] = []): StoryLine[] {
     const s = this.story;
-    s.SwitchFlow('aside');
-    s.ChoosePathString(knot, true, args);
     const out: StoryLine[] = [];
-    for (let l = this.next(); l; l = this.next()) out.push(l);
-    s.SwitchToDefaultFlow();
+    s.SwitchFlow('aside');
+    try {
+      s.ChoosePathString(knot, true, args);
+      for (let l = this.next(); l; l = this.next()) out.push(l);
+    } finally {
+      s.SwitchToDefaultFlow(); // a throw in the aside must not leave the conversation's flow behind
+    }
     return out;
   }
 }
 
 function parseLine(id: string, tags: string[]): StoryLine {
-  const line: StoryLine = { id, speaker: null, gesture: null, hint: null };
+  const line: StoryLine = { id, speaker: null, gesture: null, hint: null, pace: null, thought: false };
   for (const t of tags) {
     const i = t.indexOf(':');
     const key = (i < 0 ? t : t.slice(0, i)).trim(), val = i < 0 ? '' : t.slice(i + 1).trim();
     if (key === 'speaker') line.speaker = val;
     else if (key === 'hint') line.hint = val;
+    else if (key === 'pace' && (val === 'click' || val === 'auto')) line.pace = val;
+    else if (key === 'thought') line.thought = true;
     else if (key === 'gesture') {
       const [name, at] = val.split('@');
       line.gesture = { name, at: at ?? null };

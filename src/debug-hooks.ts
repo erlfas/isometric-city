@@ -41,7 +41,7 @@ import { roomCentre } from './engine/interiors';
  *   game: Jan and the gates (GameDebug below): jan(), walkTo(x,z,run?), enter(parcel|model,n),
  *         steer(dx,dz), restInBed(), openWicket(gateId,until?), gateState(), toast(), card(),
  *         tap(sx,sy,run?), screenOf(x,z); conversations: talk(id,now?), choose(n), advance(),
- *         close(), dialogue(), opening(), storyVar(name) (scripts/dialogue_check.mjs)
+ *         close(), dialogue(), opening(), storyVar(name), availability(id) (scripts/dialogue_check.mjs)
  *   #opening                        play the new game's opening (E1 at the wagon) even with
  *                                    other parameters; any other hash skips it (M1's start)
  *   audio.debugState(): context state, music, crowd level, audible workshops
@@ -80,8 +80,8 @@ export interface GameDebug {
   talk(id: string, now?: boolean): boolean;
   /** Pick choice n (1-based, as numbered on the panel). */
   choose(n: number): boolean;
-  /** Go on to the next line (click / Space). */
-  advance(): void;
+  /** Go on to the next line (click / Space); force (default true) skips the double-click guard. */
+  advance(force?: boolean): void;
   /** End the conversation (Esc). */
   close(): void;
   /** The conversation: state, partner, knot, current line id, choices (n, id, text), history. */
@@ -90,6 +90,8 @@ export interface GameDebug {
   opening(): { phase: string; warden: string | null };
   /** An Ink variable (e.g. e1_done, letter_shown). */
   storyVar(name: string): unknown;
+  /** Null if Jan can talk to this citizen now, else the line id saying why not. */
+  availability(id: string): string | null;
 }
 
 export interface DebugExtras {

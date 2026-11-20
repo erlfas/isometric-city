@@ -1138,7 +1138,10 @@ export class ThreeIsometricRenderer {
       o.set(fill.x, floor + 1.1, fill.z);
       focus = true;
     }
-    if (c) {
+    const pair = this.talkPair;
+    if (pair && pair.length && !room) {
+      this.ghostForPair(pair, t);
+    } else if (c) {
       o.set(c.currentX ?? 0, (c.y ?? 0) + 1.1, c.currentZ ?? 0);
       focus = true;
     }
@@ -1161,6 +1164,46 @@ export class ThreeIsometricRenderer {
     this.cutaway.set(t);
     this.cutaway.update(dt);
   }
+
+  /**
+   * A conversation's occluders (talkPair): anything between the camera and either speaker,
+   * from their feet to their hats and a little to each side, a town gate included (unlike
+   * walking: the speakers must be seen). Ghosted only inside the pair's screen rectangle, so
+   * a gate tower filling the frame is not dithered from edge to edge.
+   */
+  private ghostForPair(pair: readonly Citizen[], t: Map<number, CutTarget>): void {
+    const yaw = this.currentRotationAngle + Math.PI / 4, pitch = 0.615479;
+    const ray = this.cutRay;
+    ray.direction.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    const sx = Math.cos(yaw) * 0.35, sz = -Math.sin(yaw) * 0.35; // screen right on the ground
+    const bounds = this.statics.bounds;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of pair) {
+      const px = p.currentX ?? 0, py = p.y ?? 0, pz = p.currentZ ?? 0;
+      for (const h of [0.2, 1.0, 1.8]) {
+        for (const s of [-1, 0, 1]) {
+          ray.origin.set(px + sx * s, py + h, pz + sz * s);
+          for (let i = 0; i < bounds.length; i++) {
+            if (t.has(i)) continue;
+            const hit = ray.intersectBox(bounds[i], this.cutHit);
+            if (hit && hit.distanceTo(ray.origin) < 80) t.set(i, { cutY: -1e4, fade: OCCLUDER_FADE, rect: true });
+          }
+        }
+      }
+      for (const h of [0, 2.1]) {
+        const q = this.worldToScreen(px, py + h, pz);
+        x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
+      }
+    }
+    // CSS px (top-left origin) -> drawing-buffer px (bottom-left origin), padded
+    const pr = this.renderer.getPixelRatio(), H = this.canvas.clientHeight;
+    const pad = 70;
+    this.cutaway.setRect((x0 - pad) * pr, (H - y1 - pad) * pr, (x1 + pad) * pr, (H - y0 + pad) * pr);
+  }
+
+  /** The two people talking (the story game's conversation): what stands between them and
+   *  the camera is ghosted, gates included (ghostForPair). Null = none. */
+  public talkPair: Citizen[] | null = null;
 
   /** Placement dithered to a ghost now (between the camera and the focus). */
   public isGhost(index: number): boolean {
@@ -1689,7 +1732,7 @@ totalEmissiveRadiance += vec3(${g.r.toFixed(3)}, ${g.g.toFixed(3)}, ${g.b.toFixe
   }
 
   private portraitRig: { cam: THREE.OrthographicCamera; rt: THREE.WebGLRenderTarget; lights: THREE.Light[];
-    buf: Float32Array; big: HTMLCanvasElement; out: HTMLCanvasElement; bg: THREE.Color } | null = null;
+    buf: Uint8Array; big: HTMLCanvasElement; out: HTMLCanvasElement; bg: THREE.Color } | null = null;
 
   /**
    * A head-and-shoulders portrait of a standing citizen, drawn offscreen from their model as
@@ -1712,17 +1755,22 @@ totalEmissiveRadiance += vec3(${g.r.toFixed(3)}, ${g.g.toFixed(3)}, ${g.b.toFixe
       const fill = new THREE.HemisphereLight(0xe8dcc8, 0x3a2e22, 1.1);
       for (const l of [key, rim, fill]) { l.layers.set(PORTRAIT_LAYER); this.scene.add(l); }
       this.scene.add(key.target, rim.target);
-      const rt = new THREE.WebGLRenderTarget(px * S, px * S, { type: THREE.FloatType, depthBuffer: true });
+      // 8-bit sRGB (no float colour buffer extension needed): three encodes the output to the
+      // target's colour space, and the town's LinearToneMapping at exposure 1 is the identity,
+      // so the portrait comes out as the town's own frame would.
+      const rt = new THREE.WebGLRenderTarget(px * S, px * S, { type: THREE.UnsignedByteType, depthBuffer: true });
+      rt.texture.colorSpace = THREE.SRGBColorSpace;
       const big = document.createElement('canvas');
       big.width = big.height = px * S;
       const out = document.createElement('canvas');
       out.width = out.height = px;
-      rig = this.portraitRig = { cam, rt, lights: [key, rim, fill], buf: new Float32Array(px * S * px * S * 4), big, out,
+      rig = this.portraitRig = { cam, rt, lights: [key, rim, fill], buf: new Uint8Array(px * S * px * S * 4), big, out,
         bg: new THREE.Color(0x2a2017) };
     }
     const { cam, rt, lights, buf, big, out, bg } = rig;
     const yaw = (c.faceYaw ?? 0) + side;
-    const hx = c.currentX ?? 0, hz = c.currentZ ?? 0, hy = (c.y ?? 0) + 1.55;
+    // the head: 1.55 m over the feet; a rider's y is his hips (simulation setCarried)
+    const hx = c.currentX ?? 0, hz = c.currentZ ?? 0, hy = (c.y ?? 0) + (c.pose === 'ride' ? 0.75 : 1.55);
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     cam.position.set(hx + fx * 0.75, hy + 0.05, hz + fz * 0.75);
     cam.lookAt(hx, hy, hz);
@@ -1750,21 +1798,13 @@ totalEmissiveRadiance += vec3(${g.r.toFixed(3)}, ${g.g.toFixed(3)}, ${g.b.toFixe
     this.scene.fog = fogWas;
     const n = px * S;
     r.readRenderTargetPixels(rt, 0, 0, n, n, buf);
-    // linear -> sRGB, flipped (GL rows go up)
+    // already sRGB bytes; flipped (GL rows go up)
     const g = big.getContext('2d')!;
     const img = g.createImageData(n, n);
-    const enc = (v: number) => {
-      const x = Math.min(1, Math.max(0, v));
-      return 255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055);
-    };
     for (let y = 0; y < n; y++) {
-      const src = (n - 1 - y) * n * 4, dst = y * n * 4;
-      for (let x = 0; x < n * 4; x += 4) {
-        img.data[dst + x] = enc(buf[src + x]);
-        img.data[dst + x + 1] = enc(buf[src + x + 1]);
-        img.data[dst + x + 2] = enc(buf[src + x + 2]);
-        img.data[dst + x + 3] = 255;
-      }
+      const src = (n - 1 - y) * n * 4;
+      img.data.set(buf.subarray(src, src + n * 4), y * n * 4);
+      for (let x = y * n * 4 + 3; x < (y + 1) * n * 4; x += 4) img.data[x] = 255;
     }
     g.putImageData(img, 0, 0);
     const o = out.getContext('2d')!;

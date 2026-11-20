@@ -109,6 +109,8 @@ export class Soundscape {
   private uiBus!: GainNode;
   private inDialogue = false;
   private voiceEl: HTMLAudioElement | null = null;
+  /** Unconnected: only fetches the next line's voice (preloadVoice). */
+  private voicePre: HTMLAudioElement | null = null;
   private sfx!: GainNode;
   private ambience!: GainNode;
   private crowdBus!: GainNode;
@@ -270,22 +272,43 @@ export class Soundscape {
     R.pageTurn(ctx, this.uiBus, ctx.currentTime + 0.01, this.noise, 0.32);
   }
 
-  /** Play a recorded line (story/lines.en.json voice.file) on the dialogue bus; the one before
-   *  stops. False when audio is not running (the caller paces by reading time instead). */
-  public playVoice(url: string): boolean {
+  /**
+   * Play a recorded line (story/lines.en.json voice.file) on the dialogue bus; the one before
+   * stops. One audio element (and one MediaElementSource) serves every line. `on.playing`
+   * fires when the sound actually starts (the caller's timer starts then), `on.ended` when it
+   * is over, `on.failed` if it cannot play (missing, blocked). False when audio is not running
+   * (the caller paces by reading time instead).
+   */
+  public playVoice(url: string, on: { playing?: () => void; ended?: () => void; failed?: () => void } = {}): boolean {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return false;
-    this.stopVoice();
-    const el = new Audio(url);
-    ctx.createMediaElementSource(el).connect(this.uiBus);
-    el.play().catch(() => { /* blocked or missing: the line still shows */ });
-    this.voiceEl = el;
+    let el = this.voiceEl;
+    if (!el) {
+      el = this.voiceEl = new Audio();
+      el.preload = 'auto';
+      ctx.createMediaElementSource(el).connect(this.uiBus);
+    }
+    el.pause();
+    el.onplaying = () => on.playing?.();
+    el.onended = () => on.ended?.();
+    el.onerror = () => on.failed?.();
+    el.src = url;
+    el.play().catch(() => on.failed?.());
     return true;
   }
 
+  /** Fetch a line's voice ahead of time (the next line), so it starts without a gap. */
+  public preloadVoice(url: string): void {
+    if (!this.ctx) return;
+    if (!this.voicePre) { this.voicePre = new Audio(); this.voicePre.preload = 'auto'; }
+    if (!this.voicePre.src.endsWith(url)) this.voicePre.src = url;
+  }
+
   public stopVoice(): void {
-    this.voiceEl?.pause();
-    this.voiceEl = null;
+    const el = this.voiceEl;
+    if (!el) return;
+    el.onplaying = el.onended = el.onerror = null;
+    el.pause();
   }
 
   /** A citizen's speech bubble: a murmured phrase from where they stand. */

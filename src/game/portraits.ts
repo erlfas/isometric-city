@@ -26,17 +26,17 @@ export class Portraits {
     if (!this.cache.has(c.id)) this.wanted.set(c.id, c);
   }
 
-  /** After the frame's render: draw what was asked for (those that can be drawn now). */
+  /** After the frame's render: draw one of those asked for (at most one a frame: each is a
+   *  render and a pixel read-back), if it can be drawn now. */
   flush(): string[] {
-    const done: string[] = [];
     for (const [id, c] of this.wanted) {
       const url = this.renderer.renderPortrait(c);
       if (!url) continue;
       this.cache.set(id, url);
       this.wanted.delete(id);
-      done.push(id);
+      return [id];
     }
-    return done;
+    return [];
   }
 
   get size(): number { return this.cache.size; }

@@ -1,13 +1,19 @@
-import type { Soundscape } from '../engine/audio';
-
 /**
  * Every spoken or displayed line of the story game, by id (docs/rpg_plan.md section 1: all
  * text in JSON, Ink holds only ids). story/lines.en.json and story/speakers.json are copied
  * to /story/ by scripts/build_story.mjs. A line plays its recorded voice when it has one
- * (voice.file, paced by voice.durationMs); otherwise it stays for a reading time.
+ * (voice.file, or the variant for the citizen's sex: voice.variants.m / .f, for ambient
+ * speakers cast either way); otherwise it stays for a reading time.
+ *
+ * All game text goes through `L(id)` (UI labels, toasts, hints, fallbacks): the story lint
+ * checks that every literal id passed to it exists. `hintText(id)` picks the device's wording
+ * (`<id>.touch` on a touch screen, `<id>.keys` otherwise) when the line has both.
  */
 export interface LineVoice { voiceId: string; file: string; durationMs: number }
-export interface Line { id: string; speaker: string; text: string; voice: LineVoice }
+export interface Line {
+  id: string; speaker: string; text: string;
+  voice: LineVoice & { variants?: Partial<Record<'m' | 'f', LineVoice>> };
+}
 export interface Speaker {
   id: string; name: string; trade: string; voiceDescription: string;
   /** Story speakers: the knot their conversations start at (story.ts). */
@@ -15,11 +21,25 @@ export interface Speaker {
   /** Ambient speakers: the name and trade shown are the citizen's own. */
   ambient?: boolean;
   voiceId?: string;
+  /** Ambient speakers cast for either sex: a voice per variant (voice_export writes both). */
+  variants?: { m?: { voiceId: string }; f?: { voiceId: string } };
 }
 
-/** Reading time (ms) for an unvoiced line: a pause, then a little per character. */
+/** Reading time (ms) for an unvoiced line paced on its own: a pause, then a little per character. */
 export function readingMs(text: string): number {
-  return Math.min(14000, 1600 + text.length * 55);
+  return Math.min(16000, 1600 + text.length * 70);
+}
+
+/** A touch screen (no hover, a coarse pointer): hints speak of tapping, not keys. */
+export function touchDevice(): boolean {
+  return typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
+}
+
+let current: Lines | null = null;
+
+/** The text of a line id (UI labels, toasts, hints). */
+export function L(id: string): string {
+  return current ? current.text(id) : `[${id}]`;
 }
 
 export class Lines {
@@ -34,6 +54,7 @@ export class Lines {
     const out = new Lines();
     for (const l of lines) out.lines.set(l.id, l);
     for (const s of speakers) out.speakers.set(s.id, s);
+    current = out;
     return out;
   }
 
@@ -49,14 +70,21 @@ export class Lines {
 
   text(id: string): string { return this.get(id).text; }
 
+  /** A controls hint in the device's wording: `<id>.touch` / `<id>.keys` when there are both. */
+  hintText(id: string): string {
+    const v = `${id}.${touchDevice() ? 'touch' : 'keys'}`;
+    return this.lines.has(v) ? this.text(v) : this.text(id);
+  }
+
   speaker(id: string): Speaker | null { return this.speakers.get(id) ?? null; }
 
   get allSpeakers(): Speaker[] { return [...this.speakers.values()]; }
 
-  /** Play the line's voice if it has one; returns how long (ms) the line should stay. */
-  play(line: Line, audio: Soundscape | null): number {
+  /** The recorded voice for a line said by someone of this sex (the variant if there is one), or null. */
+  voiceFor(line: Line, gender: 'male' | 'female' | string | undefined): LineVoice | null {
     const v = line.voice;
-    if (v.file && v.durationMs > 0 && audio?.playVoice(v.file)) return v.durationMs + 500;
-    return readingMs(line.text);
+    const alt = v.variants?.[gender === 'female' ? 'f' : 'm'];
+    if (alt?.file && alt.durationMs > 0) return alt;
+    return v.file && v.durationMs > 0 ? v : null;
   }
 }

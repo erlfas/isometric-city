@@ -4,6 +4,7 @@ import type { ThreeIsometricRenderer } from '../engine/three-renderer';
 import type { Wagon } from '../engine/wagon';
 import { SPAWN_QUADRANT, type Player } from './player';
 import type { Conversation } from './conversation';
+import type { Lines } from './lines';
 import type { GameStory } from './story';
 
 /**
@@ -14,43 +15,56 @@ import type { GameStory } from './story';
  * and climbing him down (the wagon's riders are its own), the game fades in with Jan standing
  * by the wagon's step, as the other travellers get down: the clock is set to 10:00 (`setTime`
  * puts the wagon at its stand from the clock; controlled Jan keeps the place given to him).
+ * The first view is centred between Jan and the wagon (`firstView`), close in, his first
+ * thought under his feet so it hides neither him nor the wagon.
  *
- * Then Jan's first thought shows, and the day warden of the gate (the day-shift guard posted
- * at gate_krakow, cast as `watch_day`, "Mszczuj") walks over and questions him: the dialogue
- * tutorial (story/watch_day.ink). If Jan walks off first, the warden follows him to where he
- * stops; clicking the warden and Talk starts the same conversation.
+ * Then the day warden of the gate (the day-shift guard posted at gate_krakow, cast as
+ * `watch_day`, named from speakers.json) walks over and questions him: the dialogue tutorial
+ * (story/watch_day.ink). If Jan walks off first, the warden follows him to where he stops;
+ * clicking the warden and Talk starts the same conversation. If the player ends it before
+ * the end (Esc), the warden calls after Jan once and goes back to his post; talking to him
+ * there takes up the questioning again (e1_done is set only at its real end), so the tutorial
+ * and the letter scene are never lost.
  */
 export const OPENING_HOUR = 10;
-/** First view's zoom on an upright phone (main.ts): Jan and the gate tower both in view. */
-export const OPENING_PHONE_ZOOM = 42;
+/** First view's zoom (world units visible vertically): a wide screen, and a phone held upright. */
+export const OPENING_ZOOM = 20;
+export const OPENING_PHONE_ZOOM = 30;
 /** Jan stands this far from the wagon's step, toward the gate (m). */
 const BY_STEP = 1.6;
 const FADE_S = 1.4;
 /** Seconds after the fade before the warden sets off. */
 const HAIL_AT = 2.2;
+/** Seconds between the warden's call after Jan and the controls hint. */
+const HINT_AFTER_CALL = 5;
 
-export type OpeningPhase = 'fade' | 'wait' | 'hail' | 'talking' | 'done';
+export type OpeningPhase = 'fade' | 'wait' | 'hail' | 'talking' | 'resume' | 'done';
 
 export class Opening {
   phase: OpeningPhase = 'fade';
   warden: Citizen | null = null;
   private t = 0;
   private resummon = 0;
+  private hintIn = -1;
+  private calledOut = false;
   private wardenIdx = -1;
   private fadeEl: HTMLDivElement | null = null;
-  /** Jan's first thought (a line id) and the controls hint after the questioning. */
-  onToast: ((lineId: string) => void) | null = null;
+  private wagonAt = { x: 0, z: 0 };
+  /** A toast (line id): Jan's first thought (under his feet), the warden calling after him
+   *  (over the warden), the controls hint. */
+  onToast: ((lineId: string, opts?: { who?: Citizen; below?: boolean }) => void) | null = null;
 
   private sim: SimulationEngine;
   private renderer: ThreeIsometricRenderer;
   private player: Player;
   private conversation: Conversation;
   private story: GameStory;
+  private lines: Lines;
 
   constructor(d: { sim: SimulationEngine; renderer: ThreeIsometricRenderer; player: Player;
-    conversation: Conversation; story: GameStory }) {
+    conversation: Conversation; story: GameStory; lines: Lines }) {
     this.sim = d.sim; this.renderer = d.renderer; this.player = d.player;
-    this.conversation = d.conversation; this.story = d.story;
+    this.conversation = d.conversation; this.story = d.story; this.lines = d.lines;
   }
 
   /** The day warden of the Kraków Gate: cast and named (before the first frame). */
@@ -68,20 +82,22 @@ export class Opening {
     }
     if (k < 0) return null;
     const w = sim.citizens[k];
-    w.name = 'Mszczuj';
+    const name = this.lines.speaker('watch_day')?.name;
+    if (name) w.name = name;
     this.story.cast.set(w.id, 'watch_day');
     this.warden = w;
     this.wardenIdx = k;
     return w;
   }
 
-  /** New game: Jan by the halted wagon at 10:00, the screen black (fades in). */
+  /** New game: Jan by the halted wagon at 10:00, the screen black (fades in). Returns the camera quadrant. */
   start(wagon: Wagon, app: HTMLElement): number {
     const jan = this.player.jan;
     this.sim.setTime(OPENING_HOUR);
     wagon.update(OPENING_HOUR); // at its stand now (its position is a function of the clock)
     const st = wagon.stats();
     const step = st.step ?? [-185.25, -77.25];
+    this.wagonAt = { x: st.x, z: st.z };
     // The view of M1's start (SPAWN_QUADRANT: along the barbican, no house between the camera
     // and the road). Jan stands out from the wagon's side facing that camera, as far out as
     // the step, so the wagon is behind him, not between.
@@ -106,6 +122,17 @@ export class Opening {
     return q;
   }
 
+  /** The first view: between Jan and the wagon, close (the camera is free until he moves). */
+  firstView(): { x: number; z: number; zoom: number } {
+    const jan = this.player.jan;
+    const upright = window.innerWidth < window.innerHeight;
+    return {
+      x: ((jan.currentX ?? 0) + this.wagonAt.x) / 2,
+      z: ((jan.currentZ ?? 0) + this.wagonAt.z) / 2,
+      zoom: upright ? OPENING_PHONE_ZOOM : OPENING_ZOOM,
+    };
+  }
+
   /** Per frame, after the simulation step. */
   update(dt: number): void {
     if (this.phase === 'done') return;
@@ -115,18 +142,29 @@ export class Opening {
       this.fadeEl?.remove();
       this.fadeEl = null;
       this.phase = 'wait';
-      this.onToast?.('jan.e1.arrive.01');
+      this.onToast?.('jan.e1.arrive.01', { below: true });
     }
     if (!w) { if (this.phase !== 'fade') this.phase = 'done'; return; }
-    if (this.story.flags.has('e1_done')) { this.finish(); return; }
+    if (this.hintIn > 0) {
+      this.hintIn -= dt;
+      if (this.hintIn <= 0) this.onToast?.('hint.talk');
+    }
     // the player talked to him first (card), or the questioning is under way
     if (conv.active && conv.partner === w) { this.phase = 'talking'; return; }
+    if (this.story.flags.has('e1_done')) { this.finish(); return; }
     if (this.phase === 'talking') {
-      // Esc before the end: the warden stays where he is; the player may talk to him again
-      this.finish();
+      // Ended before the end (Esc): he calls after Jan once and goes back to his post; Talk
+      // to him there takes it up again (story/watch_day.ink, e1_done unset).
+      this.letGo();
+      this.phase = 'resume';
+      if (!this.calledOut) {
+        this.calledOut = true;
+        this.onToast?.('watch.day.e1.callout.01', { who: w });
+        this.hintIn = HINT_AFTER_CALL;
+      }
       return;
     }
-    if (conv.active) return;
+    if (conv.active || this.phase === 'resume') return;
     if (this.phase === 'wait' && this.t > FADE_S + HAIL_AT) {
       this.phase = 'hail';
       this.callWarden();
@@ -136,7 +174,7 @@ export class Opening {
       const d = Math.hypot((w.currentX ?? 0) - (jan.currentX ?? 0), (w.currentZ ?? 0) - (jan.currentZ ?? 0));
       const janIdle = this.sim.controlState(jan.id)?.phase === 'IDLE';
       if (this.sim.waiting(this.wardenIdx) && d < 2.6 && janIdle) {
-        conv.openWith(w, true);
+        conv.openWith(w);
         this.phase = 'talking';
         return;
       }
@@ -155,12 +193,21 @@ export class Opening {
     if (!this.sim.nav.isFree(x, z)) { x = (jan.currentX ?? 0) - rx * 1.3; z = (jan.currentZ ?? 0) - rz * 1.3; }
     this.sim.unsummon(i);
     this.sim.summon(i, x, z, this.sim.simClock + 0.05, 'Questioning a traveller at the gate', 'PATROLLING');
+    if (this.warden) this.conversation.gameHolds.add(this.warden.id);
     this.resummon = 3;
   }
 
-  private finish(): void {
+  /** The warden back to his post (his day goes on). */
+  private letGo(): void {
     if (this.wardenIdx >= 0 && !this.conversation.active) this.sim.unsummon(this.wardenIdx);
+    if (this.warden) this.conversation.gameHolds.delete(this.warden.id);
+  }
+
+  private finish(): void {
+    if (this.conversation.active) return;
+    this.letGo();
     this.phase = 'done';
+    this.hintIn = -1;
     this.onToast?.('hint.talk');
   }
 }

@@ -4,27 +4,38 @@ import type { ThreeIsometricRenderer } from '../engine/three-renderer';
 import type { Soundscape } from '../engine/audio';
 import { GESTURES } from '../engine/gestures';
 import type { Player } from './player';
-import type { Lines } from './lines';
+import { readingMs, type Lines } from './lines';
 import { ambientGroup, period, type GameStory, type StoryLine } from './story';
 import type { Portraits } from './portraits';
-import type { DialoguePanel, PanelChoice } from './ui/dialogue-panel';
+import type { BacklogEntry, DialoguePanel, PanelChoice } from './ui/dialogue-panel';
+import { tradeLabel } from './ui/citizen-card';
 
 /**
  * A conversation between Jan and one citizen (docs/rpg_plan.md section 1, M2).
  *
  * Talking (`talkTo`, the citizen card's Talk): the other person is held where they stand
  * (sim.summon to their own spot: their routine waits) and Jan walks up beside them, on the
- * side across the screen from them, so the pair stand side by side in the view. When he is
- * there the conversation opens:
- * - the clock stands (sim.clockHeld), the town sound ducks 6 dB, a page turns per line;
+ * side across the screen from them, so the pair stand side by side in the view. Someone the
+ * game cannot hold (called to the wagon, leading a horse, riding) is not talked to: a toast
+ * says why, and the card greys Talk out (`availability`). The postilion can be talked to
+ * while the wagon stands. Tapping elsewhere on the way, or Esc, calls the walk off.
+ * When he is there the conversation opens:
+ * - Jan stops; the clock stands (sim.holdClock), the town sound ducks 6 dB, a page turns per line;
  * - the two face each other (Citizen.faceYaw, eased by the crowd); whoever speaks plays the
  *   shared talking loop, the other listens; `# gesture:` tags play one-offs (gestures.ts);
  * - the camera eases over EASE s to zoom ZOOM, framing both full figures above the panel,
- *   the town around dimmed (the panel's vignette); at the end it eases back to the player's
- *   view (the renderer's own lerp once cameraOverride is dropped);
- * - lines come from the story (story.ts) as ids and are shown from lines.ts; each stays for
- *   its voice or reading time, or until a click / tap / Space; choices are numbered (keys
- *   1-9); story conversations add the standing "Show him something..." option; Esc ends it.
+ *   the town around dimmed (the panel's vignette), whatever stands between the camera and
+ *   the two ghosted (renderer.talkPair, gates too); the camera's pan, zoom and turn are
+ *   locked (main.ts); at the end it eases back to the player's view;
+ * - lines come from the story (story.ts) as ids and are shown from lines.ts. Pacing: story
+ *   conversations wait on every line for a click, tap or Space (the pulsing mark), as does
+ *   any line with a `# hint:`; ambient chatter goes on by itself after the voice (its `ended`)
+ *   or a reading time. `# pace:click|auto` sets it per knot. A second click within
+ *   ADVANCE_GUARD of a new line is ignored (a double-click does not skip one);
+ * - choices are numbered (keys 1-9); story conversations add the standing "Show him
+ *   something..." option; the up arrow or the "..." button shows the last lines (backlog);
+ *   Esc ends it. It also ends if the other person is taken away (indoors, onto the wagon)
+ *   or ends up too far from Jan.
  * Portraits (portraits.ts) are drawn once the pair is framed and cached.
  */
 /** Zoom while talking (world units visible vertically; plan section 5: 14 if 10 looks crude). */
@@ -33,11 +44,21 @@ export const ZOOM = 10;
 const EASE = 0.5;
 /** Jan stands this far from the person he talks to (m). */
 const APART = 1.3;
-/** Give up walking up to someone after this long (s). */
-const APPROACH_GIVEUP = 25;
+/** Give up walking up to someone after this long (s), plus APPROACH_PER_M a metre of the way. */
+const APPROACH_GIVEUP = 20;
+const APPROACH_PER_M = 0.9;
+/** The conversation ends if the two end up farther apart than this (m; or than they began, plus a little). */
+const TOO_FAR = 3.5;
+/** A second advance this soon after a new line is the tail of a double-click (ms). */
+export const ADVANCE_GUARD_MS = 280;
+/** Taps on the town this soon after Talk are the rest of the click on it (ms). */
+const TALK_TAP_GUARD_MS = 400;
+/** Lines kept for the backlog. */
+const BACKLOG = 6;
 const SIN_PITCH = 0.5774, COS_PITCH = 0.8165;
 
 export type ConvState = 'idle' | 'approach' | 'open';
+export type Pace = 'click' | 'auto';
 
 interface Shown { id: string; speaker: string; who: 'jan' | 'other' | 'none' }
 
@@ -50,21 +71,38 @@ export class Conversation {
   private storyTalk = false;
   private releaseHold = false;
   private approachT = 0;
+  private approachLimit = APPROACH_GIVEUP;
+  private approachDest = { x: 0, z: 0 };
   private ease = 0;
   private from = { x: 0, z: 0, zoom: 30 };
-  private lineLeft = 0;
+  /** Seconds the line has left before it goes on by itself; < 0: it waits (click pacing, or a voice not yet playing). */
+  private lineLeft = -1;
+  private lineAt = 0;
+  private lineToken = 0;
+  private pace: Pace = 'click';
   private shown: Shown | null = null;
   private choicesShown: PanelChoice[] = [];
   private choiceMap: (number | 'show')[] = [];
   private aside: StoryLine[] = [];
   private inAside = false;
-  private animWas: [string | undefined, string | undefined] = [undefined, undefined];
+  private inAsideReturn = false;
+  /** The next line, read ahead from the story (its voice is fetched while this one plays). */
+  private ahead: StoryLine | null = null;
   private hint: string | null = null;
+  private holdingClock = false;
+  private startApart = 0;
+  private talkAt = -1e9;
+  private backlog: BacklogEntry[] = [];
   /** Every line id shown in this conversation, in order (tests). */
   readonly history: string[] = [];
   /** Named places a `# gesture:point@<place>` turns to. */
   places: Record<string, { x: number; z: number }> = {};
-  /** The conversation has ended (by the story, Esc or the close button). */
+  /** Citizens the game itself has called over (the opening's warden): talked to though summoned,
+   *  and not let go at the end (their caller does that). */
+  readonly gameHolds = new Set<string>();
+  /** A carried citizen who can talk all the same (the postilion while the wagon stands). */
+  carriedTalkable: ((c: Citizen) => boolean) | null = null;
+  /** The conversation has ended (by the story, Esc, the close button, or the partner leaving). */
   onClosed: ((partner: Citizen, knot: string) => void) | null = null;
   /** A one-line toast (line id) near Jan. */
   onToast: ((lineId: string) => void) | null = null;
@@ -85,11 +123,15 @@ export class Conversation {
     d.panel.onAdvance = () => this.advance();
     d.panel.onChoose = (n) => this.choose(n);
     d.panel.onClose = () => this.close();
+    d.panel.onBacklog = () => this.toggleBacklog();
     d.story.onGesture = (name) => { const c = this.speakerCitizen(); if (c) this.gesture(c, name, null); };
   }
 
   get active(): boolean { return this.state !== 'idle'; }
   get open(): boolean { return this.state === 'open'; }
+
+  /** A tap on the town now is the tail of the click on Talk (or of a double-click on it). */
+  get tapGuard(): boolean { return performance.now() - this.talkAt < TALK_TAP_GUARD_MS; }
 
   /** The knot a citizen's conversation starts at: their story speaker's, else `ambient`. */
   knotFor(c: Citizen): { knot: string; args: (string | number)[]; story: boolean } {
@@ -99,42 +141,50 @@ export class Conversation {
     return { knot: 'ambient', args: [ambientGroup(c), period(this.sim.simTimeHours)], story: false };
   }
 
-  /** Walk Jan up to a citizen (who waits) and talk. False if he cannot get there. */
+  /** Null if Jan can talk to them now; else a line id saying why not (toast, the card's tooltip). */
+  availability(c: Citizen): string | null {
+    const i = this.sim.indexOf(c.id);
+    if (c === this.player.jan || c.hidden || i < 0) return 'talk.unreachable';
+    if (this.sim.isCarried(i)) return this.carriedTalkable?.(c) ? null : 'talk.busy.team';
+    if (this.sim.isSummoned(i) && !this.gameHolds.has(c.id) && this.partner !== c) return 'talk.busy.errand';
+    return null;
+  }
+
+  /** Walk Jan up to a citizen (who waits) and talk. False if he cannot (a toast says why). */
   talkTo(c: Citizen): boolean {
-    if (this.state === 'open' || !this.canTalk(c)) return false;
-    this.cancelApproach();
-    const releaseHold = this.hold(c);
+    if (this.state === 'open') return false;
+    this.talkAt = performance.now();
+    if (this.state === 'approach' && this.partner === c) return true;
+    this.cancelApproach(false);
+    const why = this.availability(c);
+    if (why) { this.onToast?.(why); return false; }
+    this.partner = c;
+    this.releaseHold = this.hold(c);
     const jan = this.player.jan;
     const spot = this.standPoint(c);
     const d = Math.hypot((jan.currentX ?? 0) - spot.x, (jan.currentZ ?? 0) - spot.z);
-    this.partner = c;
-    this.releaseHold = releaseHold;
     if (d < 0.6) { this.begin(); return true; }
     if (!this.player.walkTo(spot.x, spot.z)) {
-      if (Math.hypot((jan.currentX ?? 0) - (c.currentX ?? 0), (jan.currentZ ?? 0) - (c.currentZ ?? 0)) < 3.5) { this.begin(); return true; }
+      if (this.apart() < TOO_FAR) { this.begin(); return true; }
       this.unhold();
       this.partner = null;
       this.onToast?.('talk.unreachable');
       return false;
     }
+    const s = this.sim.controlState(jan.id);
+    this.approachDest = { x: s?.destX ?? spot.x, z: s?.destZ ?? spot.z };
     this.state = 'approach';
     this.approachT = 0;
+    this.approachLimit = APPROACH_GIVEUP + d * APPROACH_PER_M;
     return true;
   }
 
-  /** Not Jan, outdoors, on foot (not riding the wagon or a horse). */
-  canTalk(c: Citizen): boolean {
-    const i = this.sim.indexOf(c.id);
-    return c !== this.player.jan && !c.hidden && i >= 0 && !this.sim.isCarried(i);
-  }
-
   /** Open the conversation now, wherever the two stand (the opening; tests). */
-  openWith(c: Citizen, alreadyHeld = false): void {
-    if (this.state === 'open' || !this.canTalk(c)) return;
-    this.cancelApproach();
+  openWith(c: Citizen): void {
+    if (this.state === 'open' || this.availability(c)) return;
+    this.cancelApproach(false);
     this.partner = c;
-    const held = this.hold(c);
-    this.releaseHold = held || alreadyHeld;
+    this.releaseHold = this.hold(c);
     this.begin();
   }
 
@@ -144,36 +194,60 @@ export class Conversation {
     const c = this.partner!;
     const k = this.knotFor(c);
     this.knot = k.knot; this.args = k.args; this.storyTalk = k.story;
+    this.pace = k.story ? 'click' : 'auto';
     this.state = 'open';
     this.history.length = 0;
-    this.aside = []; this.inAside = false;
+    this.backlog = [];
+    this.aside = []; this.inAside = false; this.inAsideReturn = false; this.ahead = null;
     this.hint = null;
+    this.shown = null;
     const jan = this.player.jan;
-    this.sim.steerControlled(jan.id, 0, 0);
+    this.sim.stopControlled(jan.id); // stopped where he stands, walking or steered
     this.player.releaseKeys();
-    this.sim.clockHeld = true;
+    if (!this.holdingClock) { this.sim.holdClock(); this.holdingClock = true; }
     this.audio.setDialogue(true);
     document.body.classList.add('in-dialogue');
-    this.animWas = [jan.activityAnim, c.activityAnim];
+    this.renderer.talkPair = [jan, c];
+    this.renderer.activeBubbles.length = 0; // the town's chatter bubbles give way
+    this.startApart = this.apart();
     this.ease = 0;
     this.from = { x: this.renderer.currentPos.x, z: this.renderer.currentPos.z, zoom: this.renderer.zoom };
     this.panel.setChoices([]);
     this.panel.setHint(null);
+    this.panel.setBacklogAvailable(false);
     this.panel.show();
-    this.story.setClock(1 + Math.floor((10 + this.sim.clockHours) / 24), this.sim.simTimeHours);
+    this.story.setClock(this.story.dayAt(this.sim.clockHours), this.sim.simTimeHours);
     this.story.begin(this.knot, this.args);
     this.step();
+  }
+
+  /** The next line said, from the read-ahead or the story; Jan's thoughts on the way become
+   *  toasts over him (`# thought`). */
+  private pull(): StoryLine | null {
+    for (;;) {
+      let l: StoryLine | null;
+      if (this.ahead) { l = this.ahead; this.ahead = null; } else l = this.story.next();
+      if (!l || !l.thought) return l;
+      this.history.push(l.id);
+      this.onToast?.(l.id);
+    }
   }
 
   /** Next line (or the choices, or the end). */
   private step(): void {
     if (this.state !== 'open') return;
-    if (this.aside.length) { this.showLine(this.aside.shift()!); return; }
+    if (this.aside.length) {
+      this.showLine(this.aside.shift()!);
+      this.preload(this.aside[0] ?? null);
+      return;
+    }
     if (this.inAside) { this.inAside = false; this.inAsideReturn = true; this.showChoices(); return; }
-    const line = this.story.next();
+    const line = this.pull();
     if (line) {
+      if (this.story.story.canContinue) this.ahead = this.story.next();
       this.showLine(line);
-      if (!this.story.story.canContinue && this.story.choices.length) this.showChoices();
+      if (!this.ahead && !this.story.story.canContinue && this.story.choices.length) this.showChoices();
+      else this.preload(this.ahead);
       return;
     }
     if (this.story.choices.length) { this.showChoices(); return; }
@@ -188,10 +262,17 @@ export class Conversation {
     this.history.push(l.id);
     this.choicesShown = [];
     this.panel.setChoices([]);
-    if (who !== 'none') this.showSpeaker(who, speaker);
+    if (l.pace) this.pace = l.pace;
+    if (l.hint) this.pace = 'click'; // the tutorial waits for the player
+    let name = '';
+    if (who !== 'none') name = this.showSpeaker(who, speaker);
     this.panel.setText(line.text);
+    this.backlog.push({ name: name ? `${name}: ` : '', text: line.text });
+    if (this.backlog.length > BACKLOG) this.backlog.shift();
+    this.panel.setBacklogAvailable(this.backlog.length > 1);
+    if (this.panel.backlogOpen) this.panel.setBacklog(null);
     if (l.hint) this.hint = l.hint;
-    this.panel.setHint(this.hint ? this.lines.text(this.hint) : null);
+    this.panel.setHint(this.hint ? this.lines.hintText(this.hint) : null);
     if (l.hint) this.hint = null; // a hint shows with its own line only
     if (l.gesture && who !== 'none') this.gesture(who === 'jan' ? this.player.jan : this.partner!, l.gesture.name, l.gesture.at);
     // speaking loop on whoever speaks
@@ -199,17 +280,43 @@ export class Conversation {
     if (who === 'jan') { jan.activityAnim = 'talk'; other.activityAnim = 'listen'; }
     else if (who === 'other') { other.activityAnim = 'talk'; jan.activityAnim = 'listen'; }
     this.audio.pageTurn();
-    this.lineLeft = this.lines.play(line, this.audio) / 1000;
+    this.lineAt = performance.now();
+    const token = ++this.lineToken;
+    const auto = this.pace === 'auto';
+    this.lineLeft = auto ? readingMs(line.text) / 1000 : -1;
+    // A recorded voice: the timer starts when it plays; auto pacing goes on when it ends
+    // (its length is the fallback if `ended` never comes).
+    const voice = this.lines.voiceFor(line, (who === 'jan' ? jan : other).gender);
+    if (voice) {
+      const ok = this.audio.playVoice(voice.file, {
+        playing: () => { if (token === this.lineToken && auto) this.lineLeft = voice.durationMs / 1000 + 1.5; },
+        ended: () => { if (token === this.lineToken && auto) this.lineLeft = Math.min(this.lineLeft, 0.4); },
+        failed: () => { if (token === this.lineToken && auto) this.lineLeft = readingMs(line.text) / 1000; },
+      });
+      if (ok && auto) this.lineLeft = -1; // until it plays
+    }
     this.panel.setWaiting(true);
   }
 
-  private showSpeaker(who: 'jan' | 'other', speakerId: string): void {
+  /** Name and trade (and portrait) of whoever speaks; returns the name. */
+  private showSpeaker(who: 'jan' | 'other', speakerId: string): string {
     const c = who === 'jan' ? this.player.jan : this.partner!;
     const sp = this.lines.speaker(speakerId);
     const ambient = !sp || sp.ambient;
     const name = ambient ? c.name : sp.name;
     const trade = ambient ? tradeLabel(c) : sp.trade;
     this.panel.setSpeaker(name, trade, this.portraits.get(c));
+    return name;
+  }
+
+  /** Fetch the voice of the line to come. */
+  private preload(l: StoryLine | null): void {
+    if (!l) return;
+    const line = this.lines.get(l.id);
+    const sp = l.speaker ?? line.speaker;
+    const c = sp === 'jan' ? this.player.jan : this.partner;
+    const v = this.lines.voiceFor(line, c?.gender);
+    if (v) this.audio.preloadVoice(v.file);
   }
 
   private showChoices(): void {
@@ -222,8 +329,7 @@ export class Conversation {
     }
     if (this.storyTalk) {
       // The standing option of every story conversation (M3: the satchel).
-      const id = this.partner?.gender === 'female' ? 'choice.show.her' : 'choice.show.him';
-      out.push({ n: out.length + 1, text: this.lines.text(id) });
+      out.push({ n: out.length + 1, text: this.lines.text(this.showId()) });
       this.choiceMap.push('show');
     }
     this.choicesShown = out;
@@ -234,17 +340,23 @@ export class Conversation {
     if (this.inAsideReturn || !this.shown) {
       const jan = this.player.jan;
       this.shown = { id: '', speaker: 'jan', who: 'jan' };
-      this.panel.setSpeaker(jan.name, this.lines.speaker('jan')?.trade ?? 'Scribe', this.portraits.get(jan));
+      const sp = this.lines.speaker('jan');
+      this.panel.setSpeaker(sp?.name ?? jan.name, sp?.trade ?? tradeLabel(jan), this.portraits.get(jan));
     }
     this.inAsideReturn = false;
-    this.lineLeft = 0;
+    this.lineLeft = -1;
   }
 
-  private inAsideReturn = false;
+  private showId(): string {
+    return this.partner?.gender === 'female' ? 'choice.show.her' : 'choice.show.him';
+  }
 
-  /** Click / tap / Space: the next line (not while choosing). */
-  advance(): void {
+  /** Click / tap / Space: the next line (not while choosing; not straight after a new line
+   *  unless `force`, the tests' way past the double-click guard). */
+  advance(force = false): void {
     if (this.state !== 'open' || this.choicesShown.length) return;
+    if (this.panel.backlogOpen) { this.panel.setBacklog(null); return; }
+    if (!force && performance.now() - this.lineAt < ADVANCE_GUARD_MS) return;
     this.audio.stopVoice();
     this.step();
   }
@@ -256,6 +368,7 @@ export class Conversation {
     if (pick === undefined) return false;
     this.choicesShown = [];
     this.panel.setChoices([]);
+    if (this.panel.backlogOpen) this.panel.setBacklog(null);
     if (pick === 'show') {
       this.aside = this.story.aside('show_something', [this.story.cast.get(this.partner!.id) ?? '']);
       this.inAside = true;
@@ -264,39 +377,73 @@ export class Conversation {
     return true;
   }
 
-  /** End the conversation (Esc, the close button, or the story's end). */
+  /** The last lines (up arrow, the "..." button), or back to the conversation. */
+  toggleBacklog(on = !this.panel.backlogOpen): void {
+    if (this.state !== 'open') return;
+    this.panel.setBacklog(on && this.backlog.length > 1 ? [...this.backlog] : null);
+  }
+
+  /** End the conversation (Esc, the close button, the story's end, the partner gone). */
   close(): void {
-    if (this.state === 'approach') { this.cancelApproach(); return; }
+    if (this.state === 'approach') { this.cancelApproach(true); return; }
     if (this.state !== 'open') return;
     const c = this.partner!, jan = this.player.jan;
     this.state = 'idle';
+    this.lineToken++;
     this.panel.hide();
     this.audio.setDialogue(false);
-    this.sim.clockHeld = false;
+    if (this.holdingClock) { this.sim.releaseClock(); this.holdingClock = false; }
     document.body.classList.remove('in-dialogue');
+    this.renderer.talkPair = null;
     this.renderer.cameraOverride = null;
     this.renderer.recentre(); // back on Jan (the opening's phone view may have freed the camera)
-    jan.activityAnim = this.animWas[0] === 'talk' || this.animWas[0] === 'listen' ? 'idle' : this.animWas[0];
-    c.activityAnim = this.animWas[1] === 'talk' || this.animWas[1] === 'listen' ? 'idle' : this.animWas[1];
-    jan.gesture = undefined; c.gesture = undefined;
+    // Both back to their own: no facing held, no gesture, no talking loop (Jan stands; the
+    // other's routine sets theirs when it goes on).
+    for (const p of [jan, c]) {
+      p.gesture = undefined;
+      this.gestureAt.delete(p.id);
+      if (p.activityAnim === 'talk' || p.activityAnim === 'listen') p.activityAnim = p === jan ? 'idle' : undefined;
+    }
+    jan.faceYaw = undefined;
+    if (!this.sim.isCarried(this.sim.indexOf(c.id))) c.faceYaw = undefined;
     this.unhold();
     this.partner = null;
     this.shown = null;
+    this.ahead = null;
+    this.aside = [];
     this.choicesShown = [];
     this.onClosed?.(c, this.knot);
   }
 
-  /** Keys while a conversation is open: Space / Enter go on, 1-9 choose, Esc ends. True if used. */
+  /**
+   * Keys while talking: Space / Enter go on, 1-9 (top row or keypad) choose, the arrows open
+   * and close the backlog, Esc ends (or closes the backlog). True if the key was used (the
+   * caller then prevents its default); browser keys (F-keys, Ctrl/Alt/Meta combinations) are
+   * never taken.
+   */
   key(e: KeyboardEvent): boolean {
+    if (e.ctrlKey || e.altKey || e.metaKey || /^F\d+$/.test(e.key)) return false;
     if (this.state === 'approach') {
-      if (e.key === 'Escape') { this.cancelApproach(); return true; }
+      if (e.key === 'Escape') { this.cancelApproach(true); return true; }
       return false;
     }
     if (this.state !== 'open') return false;
-    if (e.key === 'Escape') this.close();
-    else if (e.key === ' ' || e.key === 'Enter') this.advance();
-    else if (/^[1-9]$/.test(e.key)) this.choose(Number(e.key));
-    return true; // nothing else acts while talking
+    if (e.key === 'Escape') {
+      if (this.panel.backlogOpen) this.panel.setBacklog(null); else this.close();
+      return true;
+    }
+    if (e.key === ' ' || e.key === 'Enter') {
+      // a choice button with the keyboard focus: the browser clicks it
+      const t = e.target as HTMLElement | null;
+      if (t?.tagName === 'BUTTON' && this.panel.el.contains(t)) return false;
+      if (!e.repeat) this.advance();
+      return true;
+    }
+    const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+    if (m) { if (!e.repeat) this.choose(Number(m[1])); return true; }
+    if (e.key === 'ArrowUp') { this.toggleBacklog(true); return true; }
+    if (e.key === 'ArrowDown') { this.toggleBacklog(false); return true; }
+    return false;
   }
 
   // ---------------------------------------------------------------- staging
@@ -306,9 +453,13 @@ export class Conversation {
     if (this.state === 'approach') { this.updateApproach(dt); return; }
     if (this.state !== 'open') return;
     const jan = this.player.jan, c = this.partner!;
+    // the other person taken away (indoors, onto the wagon) or gone too far: it ends
+    const i = this.sim.indexOf(c.id);
+    if (c.hidden || (this.sim.isCarried(i) && !this.carriedTalkable?.(c))
+      || this.apart() > Math.max(TOO_FAR, this.startApart + 0.6)) { this.close(); return; }
     const jx = jan.currentX ?? 0, jz = jan.currentZ ?? 0, cx = c.currentX ?? 0, cz = c.currentZ ?? 0;
     jan.faceYaw = this.facing(jan, Math.atan2(cx - jx, cz - jz));
-    c.faceYaw = this.facing(c, Math.atan2(jx - cx, jz - cz));
+    if (!this.sim.isCarried(i)) c.faceYaw = this.facing(c, Math.atan2(jx - cx, jz - cz));
     // the talking loop on whoever speaks (set every frame: the sim may reset it on a step)
     const speaking = this.choicesShown.length ? 'none' : this.shown?.who ?? 'none';
     jan.activityAnim = speaking === 'jan' ? 'talk' : 'listen';
@@ -330,10 +481,10 @@ export class Conversation {
     if (this.ease >= 1) { this.portraits.request(jan); this.portraits.request(c); }
     const mid = this.renderer.worldToScreen((jx + cx) / 2, 0.9, (jz + cz) / 2);
     this.panel.setFocus(mid.x, mid.y);
-    // the line's time
+    // the line's time (auto pacing only; click pacing waits)
     if (!this.choicesShown.length && this.lineLeft > 0) {
       this.lineLeft -= dt;
-      if (this.lineLeft <= 0) this.step();
+      if (this.lineLeft <= 0) { this.lineLeft = -1; this.audio.stopVoice(); this.step(); }
     }
   }
 
@@ -345,6 +496,12 @@ export class Conversation {
     const jan = this.player.jan;
     if (this.shown?.who === 'jan') this.panel.setPortrait(this.portraits.get(jan), jan.name);
     else if (this.shown?.who === 'other') this.panel.setPortrait(this.portraits.get(this.partner), this.partner!.name);
+  }
+
+  private apart(): number {
+    const jan = this.player.jan, c = this.partner;
+    if (!c) return Infinity;
+    return Math.hypot((jan.currentX ?? 0) - (c.currentX ?? 0), (jan.currentZ ?? 0) - (c.currentZ ?? 0));
   }
 
   /** Look-at point and zoom that frame both full figures above the panel. */
@@ -393,19 +550,28 @@ export class Conversation {
     const jan = this.player.jan, c = this.partner!;
     this.approachT += dt;
     const s = this.sim.controlState(jan.id);
-    const d = Math.hypot((jan.currentX ?? 0) - (c.currentX ?? 0), (jan.currentZ ?? 0) - (c.currentZ ?? 0));
-    const arrived = s && s.phase === 'IDLE' && !s.manual;
+    if (c.hidden) { this.cancelApproach(true); this.onToast?.('talk.indoors'); return; }
+    // the player sent Jan elsewhere (a tap, WASD): the talk is off
+    if (!s || s.manual || Math.hypot(s.destX - this.approachDest.x, s.destZ - this.approachDest.z) > 0.6) {
+      this.cancelApproach(false);
+      return;
+    }
+    const d = this.apart();
+    const arrived = s.phase === 'IDLE';
     if ((arrived && d < 2.6) || d < 1.5) { this.begin(); return; }
-    if (s?.manual || c.hidden || this.approachT > APPROACH_GIVEUP || (arrived && d >= 2.6)) {
-      // Jan was steered off by hand, the other went indoors, or he cannot get closer
+    if (this.approachT > this.approachLimit || (arrived && d >= 2.6)) {
       if (arrived && d < 4) { this.begin(); return; }
-      this.cancelApproach();
+      // he cannot get near enough: the other goes on with their day
+      this.cancelApproach(true);
+      this.onToast?.('talk.giveup');
     }
   }
 
-  private cancelApproach(): void {
+  /** Call the walk off (the other person goes on); `stopJan` also stops him where he is. */
+  private cancelApproach(stopJan: boolean): void {
     if (this.state !== 'approach') return;
     this.state = 'idle';
+    if (stopJan) this.sim.stopControlled(this.player.jan.id);
     this.unhold();
     this.partner = null;
   }
@@ -427,10 +593,10 @@ export class Conversation {
   }
 
   /** Hold someone where they stand while Jan talks to them. True if this held them (and so
-   *  must let them go); false if they were held already (called to the wagon, or the story). */
+   *  must let them go); false for those the game holds itself (gameHolds) or the wagon carries. */
   private hold(c: Citizen): boolean {
     const i = this.sim.indexOf(c.id);
-    if (i < 0) return false;
+    if (i < 0 || this.gameHolds.has(c.id) || this.sim.isCarried(i)) return false;
     const [x, z] = this.sim.posOf(i);
     return this.sim.summon(i, x, z, this.sim.simClock, 'Talking with the scribe', c.state ?? 'IDLE');
   }
@@ -456,17 +622,18 @@ export class Conversation {
       ease: +this.ease.toFixed(2),
       portraits: this.portraits.size,
       flags: [...this.story.flags],
+      pace: this.pace,
+      /** Seconds before the line goes on by itself; -1 = it waits for the player. */
+      lineLeft: +this.lineLeft.toFixed(2),
+      backlog: this.panel.backlogOpen ? this.backlog.length : 0,
+      cameraOverride: this.renderer.cameraOverride ? { ...this.renderer.cameraOverride } : null,
+      talkPair: this.renderer.talkPair?.map((p) => p.id) ?? null,
     };
   }
 
   private choiceIds(): string[] {
     const ids = this.story.choices.map((c) => c.id);
-    if (this.storyTalk) ids.push(this.partner?.gender === 'female' ? 'choice.show.her' : 'choice.show.him');
+    if (this.storyTalk) ids.push(this.showId());
     return ids;
   }
-}
-
-function tradeLabel(c: Citizen): string {
-  const t = c.trade || 'Townsman';
-  return t.charAt(0).toUpperCase() + t.slice(1);
 }

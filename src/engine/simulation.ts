@@ -285,9 +285,15 @@ export class SimulationEngine {
   // Time & Clock state
   public simTimeHours: number = 9.0; // Starts at 9:00 AM (Terce - Royal Fair Opening)
   public isPaused: boolean = false;
-  /** The clock stands (the story game's open conversation, satchel or journal) while the
-   *  citizens still move: unlike isPaused, which freezes everything. */
-  public clockHeld = false;
+  /** Holds on the clock (holdClock / releaseClock): the story game's open conversation, and
+   *  later the satchel and the journal, each hold it while open. */
+  private clockHolds = 0;
+  /** The clock stands (someone holds it) while the citizens still move: unlike isPaused,
+   *  which freezes everything. */
+  public get clockHeld(): boolean { return this.clockHolds > 0; }
+  /** Stop the clock until a matching releaseClock (holds count up: several may be open). */
+  public holdClock(): void { this.clockHolds++; }
+  public releaseClock(): void { this.clockHolds = Math.max(0, this.clockHolds - 1); }
   public currentBellKey: string = 'terce';
   public currentBellInfo: BellHourInfo;
 
@@ -668,6 +674,24 @@ export class SimulationEngine {
     ag.beyond = null; ag.barAt = null; ag.toBed = false;
     ag.manual = true;
     this.setPhase(ag, Phase.WALK);
+  }
+
+  /**
+   * A controlled citizen stops where it stands, whether walking a route (click-to-move) or
+   * steered by hand: no destination left, nothing pending (a door leg in progress finishes
+   * first; indoors it stays where it is).
+   */
+  public stopControlled(id: string): void {
+    const i = this.indexOf(id);
+    const ag = this.agents[i];
+    if (!ag || !ag.c.controlled) return;
+    ag.manual = false;
+    ag.wx = 0; ag.wz = 0;
+    ag.pending = null;
+    ag.beyond = null; ag.barAt = null;
+    ag.toBed = false;
+    if (ag.phase === Phase.SCRIPT || ag.phase === Phase.INSIDE) return;
+    this.stopHere(i);
   }
 
   /** A controlled citizen's phase name (IDLE, WALK, INSIDE, ...) and current destination. */
@@ -2258,6 +2282,9 @@ export class SimulationEngine {
     ag.act = null;
     ag.nextThink = this.clock;
   }
+
+  /** Called somewhere (summon) and not let go yet: the wagon's, a groom's errand, the story's. */
+  public isSummoned(i: number): boolean { return this.summoned.has(i); }
 
   /** A summoned citizen standing at its point, ready to board. */
   public waiting(i: number): boolean {

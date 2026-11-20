@@ -28,7 +28,7 @@ import { GameStory } from './game/story';
 import { Portraits } from './game/portraits';
 import { DialoguePanel } from './game/ui/dialogue-panel';
 import { Conversation } from './game/conversation';
-import { Opening, OPENING_PHONE_ZOOM } from './game/opening';
+import { Opening } from './game/opening';
 import type { GameDebug } from './debug-hooks';
 
 async function bootstrap() {
@@ -119,21 +119,21 @@ async function bootstrap() {
   const conversation = new Conversation({ sim, renderer: threeRenderer, audio, player, story, lines, panel, portraits });
   const townHall = plan.civicLandmarks.find((l) => l.id === 'town_hall');
   conversation.places = { town_hall: { x: townHall?.x ?? 0, z: townHall?.z ?? 0 } };
-  const opening = new Opening({ sim, renderer: threeRenderer, player, conversation, story });
+  const opening = new Opening({ sim, renderer: threeRenderer, player, conversation, story, lines });
   opening.castWarden();
   if (playOpening) {
-    // Jan by the halted wagon at 10:00, day 1.
+    // Jan by the halted wagon at 10:00, day 1; the first view between him and the wagon (the
+    // camera is free until he moves or the warden's questioning frames the two).
     const q = opening.start(wagon, app);
-    const gate = plan.defense.perimeterPoints.find((p) => p.id === 'gate_krakow') ?? { x: -160, z: -80 };
-    if (window.innerWidth < window.innerHeight) {
-      // A phone held upright: the view is narrow, so look from between Jan and the gate (the
-      // camera is free until he moves or the warden's questioning frames the two).
-      threeRenderer.snapTo((player.x + gate.x) / 2, (player.z + gate.z) / 2, OPENING_PHONE_ZOOM, q);
-    } else {
-      threeRenderer.snapTo(player.x, player.z, SPAWN_ZOOM, q);
-      threeRenderer.recentre();
-    }
+    const v = opening.firstView();
+    threeRenderer.snapTo(v.x, v.z, v.zoom, q);
   } else opening.phase = 'done';
+  // Day 1 begins now (Ink's `day`).
+  story.setStart(sim.clockHours, sim.simTimeHours);
+  // The postilion can be talked to while the wagon stands (he sits his horse; wagon.ts).
+  conversation.carriedTalkable = (c) => sim.indexOf(c.id) === wagon.postilion && Math.abs(wagon.motion()?.v ?? 0) < 0.01;
+  // A ring under the person Jan talks to (or walks up to), like his own.
+  const partnerRing = new GroundRing(threeRenderer.scene, { fill: 0.1, band: [0.66, 0.8], name: 'partner-ring' });
   horses.onHoof = (x, z, vel) => audio.hoof(x, z, vel);
   const listener: Listener = {
     x: 0, z: 0, zoom: 40,
@@ -153,8 +153,10 @@ async function bootstrap() {
     audio.init();
     conversation.talkTo(c);
   };
-  // Toasts over Jan are line ids (story/lines.en.json).
-  const say = (id: string) => toast.show(lines.text(id));
+  // Talk greyed out (with the reason) for someone who cannot stop now.
+  card.talkable = (c) => conversation.availability(c);
+  // Toasts are line ids (story/lines.en.json), hints in the device's wording.
+  const say = (id: string, opts?: { who?: Citizen; below?: boolean }) => toast.show(lines.hintText(id), opts);
   conversation.onToast = say;
   opening.onToast = say;
   // A shut gate: the watch opens the wicket for the scribe (gates.ts; a toast until the
@@ -199,14 +201,14 @@ async function bootstrap() {
   const near = (c: Citizen) => Math.hypot((c.currentX ?? 0) - threeRenderer.targetPos.x,
     (c.currentZ ?? 0) - threeRenderer.targetPos.z) < threeRenderer.zoom * 1.2;
   sim.onTalk = (a, b) => {
-    if (!near(a)) return;
+    if (!near(a) || conversation.open) return; // the town's chatter gives way to a conversation
     threeRenderer.triggerSpeechBubble(a.id, talkLine(a, b), a.currentX ?? 0, a.currentZ ?? 0);
     audio.voice(a.currentX ?? 0, a.currentZ ?? 0, a.gender === 'female');
   };
   window.setInterval(() => {
     const sellers = sim.citizens.filter((c) => !c.hidden && c.state === 'WORKING' && c.activityAnim === 'work'
       && c.faceYaw !== undefined && near(c));
-    if (!sellers.length || sim.isPaused) return;
+    if (!sellers.length || sim.isPaused || conversation.open) return;
     const c = sellers[Math.floor(Math.random() * sellers.length)];
     threeRenderer.triggerSpeechBubble(c.id, barkLine(c), c.currentX ?? 0, c.currentZ ?? 0);
     audio.voice(c.currentX ?? 0, c.currentZ ?? 0, c.gender === 'female');
@@ -238,9 +240,12 @@ async function bootstrap() {
   // walk to a point. Shift+click, or the second tap of a double-tap / double-click, runs.
   function handleSelection(screenX: number, screenY: number, run = false) {
     audio.init();
+    if (conversation.tapGuard) return; // the rest of the click (or double-click) on Talk
     if (conversation.open) { conversation.advance(); return; } // a tap on the town goes on too
     interact.tap(screenX, screenY, lastPointer !== 'mouse', run || shiftDown);
   }
+  // While talking the camera holds its framing: no pan, zoom or turn.
+  const camFree = () => !conversation.open;
   let lastPointer = 'mouse', shiftDown = false;
   window.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; shiftDown = e.shiftKey; }, { capture: true });
   const handleDoubleTap = (x: number, y: number) => handleSelection(x, y, true);
@@ -248,16 +253,18 @@ async function bootstrap() {
   // Initialize unified TouchGestureManager for single/multi-touch and clicks
   new TouchGestureManager(viewportContainer, {
     onPan: (dx, dy) => {
-      threeRenderer.panBy(-dx, -dy);
+      if (camFree()) threeRenderer.panBy(-dx, -dy);
     },
     onPinch: (factor) => {
-      threeRenderer.zoomBy(factor);
+      if (camFree()) threeRenderer.zoomBy(factor);
     },
     onRotateAngle: (deltaRad) => {
+      if (!camFree()) return;
       threeRenderer.rotateByAngle(deltaRad);
       updateCompassUI();
     },
     onRotateStep: (dir) => {
+      if (!camFree()) return;
       if (dir > 0) threeRenderer.rotateClockwise();
       else threeRenderer.rotateCounterClockwise();
       updateCompassUI();
@@ -271,6 +278,7 @@ async function bootstrap() {
     },
     // Touch: hold a finger on a building to look inside it (like holding C with a mouse).
     onLongPress: (screenX, screenY) => {
+      if (!camFree()) return;
       threeRenderer.peek = interact.buildingAt(screenX, screenY);
       if (threeRenderer.peek && 'vibrate' in navigator) navigator.vibrate?.(20);
     },
@@ -293,26 +301,31 @@ async function bootstrap() {
   window.addEventListener('wheel', (e) => {
     const target = e.target as HTMLElement;
     if (target.tagName !== 'CANVAS' && target.id !== 'viewport-container') return;
+    if (!camFree()) return;
     const factor = e.deltaY < 0 ? 0.9 : 1.11;
     threeRenderer.zoomBy(factor);
   }, { passive: true });
 
   // Camera buttons
   document.getElementById('btn-rotate-cw')?.addEventListener('click', () => {
+    if (!camFree()) return;
     threeRenderer.rotateClockwise();
     updateCompassUI();
     if ('vibrate' in navigator) navigator.vibrate?.(10);
   });
   document.getElementById('btn-rotate-ccw')?.addEventListener('click', () => {
+    if (!camFree()) return;
     threeRenderer.rotateCounterClockwise();
     updateCompassUI();
     if ('vibrate' in navigator) navigator.vibrate?.(10);
   });
   document.getElementById('btn-zoom-in')?.addEventListener('click', () => {
+    if (!camFree()) return;
     threeRenderer.zoomBy(0.8);
     if ('vibrate' in navigator) navigator.vibrate?.(10);
   });
   document.getElementById('btn-zoom-out')?.addEventListener('click', () => {
+    if (!camFree()) return;
     threeRenderer.zoomBy(1.25);
     if ('vibrate' in navigator) navigator.vibrate?.(10);
   });
@@ -333,8 +346,10 @@ async function bootstrap() {
   const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD']);
   window.addEventListener('keydown', (e) => {
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
-    // A conversation takes Space, 1-9 and Esc, and nothing else acts meanwhile.
+    // A conversation takes Space / Enter, 1-9, the arrows and Esc; nothing else in the game
+    // acts meanwhile (browser keys pass: only the keys used are prevented).
     if (conversation.key(e)) { e.preventDefault(); return; }
+    if (conversation.open) return;
     const panStep = window.innerHeight * 0.15; // screen pixels
     if (MOVE_KEYS.has(e.code)) { player.key(e.code, true); return; }
     if (e.key === 'ArrowUp') threeRenderer.panBy(0, -panStep);
@@ -425,6 +440,8 @@ async function bootstrap() {
     janRing.set(jan.hidden || conversation.open ? null : { x: jan.currentX ?? 0, y: jan.y ?? 0, z: jan.currentZ ?? 0 }, zoom, 1.8);
     const t = interact.target;
     targetRing.set(t ? { x: t.x, y: sim.groundHeight(t.x, t.z), z: t.z } : null, zoom, 1.1);
+    const pc = conversation.partner;
+    partnerRing.set(pc && !pc.hidden ? { x: pc.currentX ?? 0, y: pc.y ?? 0, z: pc.currentZ ?? 0 } : null, zoom, 1.5, 0.75);
     for (const c of shownInside) c.hidden = true;
     threeRenderer.updateDoors(sim.activeDoors, sim.simTimeHours);
     windowsT -= dt;
@@ -558,11 +575,15 @@ async function bootstrap() {
         return conversation.talkTo(c);
       },
       choose: (n) => conversation.choose(n),
-      advance: () => conversation.advance(),
+      advance: (force = true) => conversation.advance(force),
       close: () => conversation.close(),
       dialogue: () => conversation.debugState(),
       opening: () => ({ phase: opening.phase, warden: opening.warden?.id ?? null }),
       storyVar: (name) => story.variable(name),
+      availability: (id) => {
+        const c = sim.citizens.find((x) => x.id === id);
+        return c ? conversation.availability(c) : 'talk.unreachable';
+      },
     };
     installDebugHooks(threeRenderer, sim, audio, { inspect: (c) => ui.inspectCitizen(c), game });
     installBirdDebug(birds, threeRenderer.camera, (x, z, zoom) => threeRenderer.snapTo(x, z, zoom));
