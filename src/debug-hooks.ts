@@ -31,7 +31,8 @@ import { roomCentre } from './engine/interiors';
  *                                    upper floor), camera on it unless cam/model given
  *   &inspect=<index|id>             the registry inspector (needs, schedule, Track Citizen) for
  *                                    one citizen; a developer tool, not on the player's screen
- *   &jan=x,z                        Jan walks to (x, z) (camera back on him)
+ *   &jan=x,z[,zoom]                 Jan walks to (x, z) (camera back on him), at that zoom;
+ *                                    jan=,,69 only zooms
  *
  * The camera stays on Jan (renderer.focusCitizen); cam= / model= / door= / cutaway= free it
  * until the player moves him, follow= overrides it.
@@ -215,8 +216,9 @@ export function installDebugHooks(renderer: ThreeIsometricRenderer, sim: Simulat
     }
     const jan = params.get('jan');
     if (jan && extras) {
-      const [x, z] = jan.split(',').map(Number);
-      extras.game.walkTo(x, z);
+      const [x, z, zoom] = jan.split(',');
+      if (x && z) extras.game.walkTo(Number(x), Number(z));
+      if (Number(zoom) > 0) renderer.zoom = renderer.targetZoom = Number(zoom);
     }
     // Showcase: loaded models (placed or not) side by side across the screen at the cam point.
     showcaseGroup?.removeFromParent();

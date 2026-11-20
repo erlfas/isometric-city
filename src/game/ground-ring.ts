@@ -39,7 +39,6 @@ export class GroundRing {
     this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.name = opts.name;
     this.mesh.renderOrder = 5;
-    this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     scene.add(this.mesh);
   }

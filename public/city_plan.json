@@ -12475,7 +12475,14 @@
       ],
       "scaffolding": false,
       "wealthClass": "plebeian",
-      "residents": [],
+      "residents": [
+        "cit_0108",
+        "cit_0904",
+        "cit_1362",
+        "cit_1403",
+        "cit_1410",
+        "cit_1474"
+      ],
       "workplaceFor": [],
       "commodities": {
         "rye_sacks": 9,
@@ -15293,13 +15300,7 @@
       "wealthClass": "plebeian",
       "residents": [
         "cit_0941",
-        "cit_1148",
-        "cit_0108",
-        "cit_0904",
-        "cit_1362",
-        "cit_1403",
-        "cit_1410",
-        "cit_1474"
+        "cit_1148"
       ],
       "workplaceFor": [],
       "commodities": {
@@ -52494,8 +52495,8 @@
       "trade": "Carpenter",
       "guildRank": "apprentice",
       "wealthClass": "artisan",
-      "homeParcelId": "p_302",
-      "bedNumber": 3,
+      "homeParcelId": "p_246",
+      "bedNumber": 1,
       "workParcelId": "p_214",
       "walletGroschen": 47,
       "carriedItem": "Craft Tools of Master Joiner & Cartwright",
@@ -52503,19 +52504,19 @@
         {
           "hour": 5,
           "state": "WAKING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Kindling morning peat hearth and praying"
         },
         {
           "hour": 7,
           "state": "COMMUTING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Walking through morning mist to workplace"
         },
         {
           "hour": 9,
           "state": "WORKING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Guild trade / fair business (Master Joiner & Cartwright)"
         },
         {
@@ -52527,7 +52528,7 @@
         {
           "hour": 14,
           "state": "WORKING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Afternoon transactions & guild apprentice training"
         },
         {
@@ -52539,13 +52540,13 @@
         {
           "hour": 21,
           "state": "RETURNING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Returning home before gate portcullis drops"
         },
         {
           "hour": 22,
           "state": "SLEEPING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Sound asleep in straw pallet bed"
         }
       ]
@@ -102294,8 +102295,8 @@
       "trade": "Carpenter",
       "guildRank": "master",
       "wealthClass": "artisan",
-      "homeParcelId": "p_302",
-      "bedNumber": 4,
+      "homeParcelId": "p_246",
+      "bedNumber": 2,
       "workParcelId": "p_214",
       "walletGroschen": 285,
       "carriedItem": "Craft Tools of Master Joiner & Cartwright",
@@ -102303,19 +102304,19 @@
         {
           "hour": 5,
           "state": "WAKING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Kindling morning peat hearth and praying"
         },
         {
           "hour": 7,
           "state": "COMMUTING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Walking through morning mist to workplace"
         },
         {
           "hour": 9,
           "state": "WORKING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Guild trade / fair business (Master Joiner & Cartwright)"
         },
         {
@@ -102327,7 +102328,7 @@
         {
           "hour": 14,
           "state": "WORKING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Afternoon transactions & guild apprentice training"
         },
         {
@@ -102339,13 +102340,13 @@
         {
           "hour": 21,
           "state": "RETURNING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Returning home before gate portcullis drops"
         },
         {
           "hour": 22,
           "state": "SLEEPING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Sound asleep in straw pallet bed"
         }
       ]
@@ -130956,8 +130957,8 @@
       "trade": "Carpenter",
       "guildRank": "journeyman",
       "wealthClass": "artisan",
-      "homeParcelId": "p_302",
-      "bedNumber": 5,
+      "homeParcelId": "p_246",
+      "bedNumber": 3,
       "workParcelId": "p_244",
       "walletGroschen": 181,
       "carriedItem": "Craft Tools of Master Joiner & Cartwright",
@@ -130965,31 +130966,31 @@
         {
           "hour": 5,
           "state": "WAKING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Kindling morning peat hearth and praying"
         },
         {
           "hour": 7,
           "state": "COMMUTING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Walking through morning mist to workplace"
         },
         {
           "hour": 9,
           "state": "WORKING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Guild trade / fair business (Master Joiner & Cartwright)"
         },
         {
           "hour": 12,
           "state": "EATING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Midday bread, roast pork & small beer"
         },
         {
           "hour": 14,
           "state": "WORKING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Afternoon transactions & guild apprentice training"
         },
         {
@@ -131001,13 +131002,13 @@
         {
           "hour": 21,
           "state": "RETURNING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Returning home before gate portcullis drops"
         },
         {
           "hour": 22,
           "state": "SLEEPING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Sound asleep in straw pallet bed"
         }
       ]
@@ -133527,8 +133528,8 @@
       "trade": "Hanseatic Merchant",
       "guildRank": "foreign_merchant",
       "wealthClass": "burgher",
-      "homeParcelId": "p_302",
-      "bedNumber": 6,
+      "homeParcelId": "p_246",
+      "bedNumber": 4,
       "workParcelId": "szmatruz",
       "walletGroschen": 599,
       "carriedItem": "Flemish wool & Baltic amber",
@@ -133536,7 +133537,7 @@
         {
           "hour": 5,
           "state": "WAKING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Kindling morning peat hearth and praying"
         },
         {
@@ -133572,13 +133573,13 @@
         {
           "hour": 21,
           "state": "RETURNING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Returning home before gate portcullis drops"
         },
         {
           "hour": 22,
           "state": "SLEEPING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Sound asleep in straw pallet bed"
         }
       ]
@@ -133968,8 +133969,8 @@
       "trade": "Ruthenian Fur Merchant",
       "guildRank": "foreign_merchant",
       "wealthClass": "burgher",
-      "homeParcelId": "p_302",
-      "bedNumber": 7,
+      "homeParcelId": "p_246",
+      "bedNumber": 5,
       "workParcelId": "szmatruz",
       "walletGroschen": 1491,
       "carriedItem": "Sable furs & dark wax",
@@ -133977,7 +133978,7 @@
         {
           "hour": 5,
           "state": "WAKING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Kindling morning peat hearth and praying"
         },
         {
@@ -133995,7 +133996,7 @@
         {
           "hour": 12,
           "state": "EATING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Midday bread, roast pork & small beer"
         },
         {
@@ -134013,13 +134014,13 @@
         {
           "hour": 21,
           "state": "RETURNING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Returning home before gate portcullis drops"
         },
         {
           "hour": 22,
           "state": "SLEEPING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Sound asleep in straw pallet bed"
         }
       ]
@@ -138000,8 +138001,8 @@
       "trade": "Royal Factor",
       "guildRank": "foreign_merchant",
       "wealthClass": "patrician",
-      "homeParcelId": "p_302",
-      "bedNumber": 8,
+      "homeParcelId": "p_246",
+      "bedNumber": 6,
       "workParcelId": "szmatruz",
       "walletGroschen": 703,
       "carriedItem": "Silver groschen & parchment books",
@@ -138009,7 +138010,7 @@
         {
           "hour": 5,
           "state": "WAKING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Kindling morning peat hearth and praying"
         },
         {
@@ -138045,13 +138046,13 @@
         {
           "hour": 21,
           "state": "RETURNING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Returning home before gate portcullis drops"
         },
         {
           "hour": 22,
           "state": "SLEEPING",
-          "location": "p_302",
+          "location": "p_246",
           "task": "Sound asleep in straw pallet bed"
         }
       ]

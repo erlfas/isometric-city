@@ -482,6 +482,11 @@ export class SimulationEngine {
   /** Jump the clock: everyone is put straight where their schedule says (no walking). */
   public setTime(hour: number): void {
     this.simTimeHours = ((hour % 24) + 24) % 24;
+    // The HUD's bell: the last one rung by now (without ringing it).
+    let best = -1;
+    for (const [key, info] of Object.entries(this.plan.bellHours)) {
+      if (info.hour <= this.simTimeHours && info.hour > best) { best = info.hour; this.currentBellKey = key; this.currentBellInfo = info; }
+    }
     this.seatEveryone();
     this.checkBellHour();
   }

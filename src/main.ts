@@ -376,7 +376,7 @@ async function bootstrap() {
     threeRenderer.updateCitizens(sim.citizens, dt);
     // Jan's ring while he is drawn (outdoors, or in the cutaway); the walk target's.
     const jan = player.jan, zoom = threeRenderer.zoom;
-    janRing.set(jan.hidden ? null : { x: jan.currentX ?? 0, y: jan.y ?? 0, z: jan.currentZ ?? 0 }, zoom, 1.5);
+    janRing.set(jan.hidden ? null : { x: jan.currentX ?? 0, y: jan.y ?? 0, z: jan.currentZ ?? 0 }, zoom, 1.8);
     const t = interact.target;
     targetRing.set(t ? { x: t.x, y: sim.groundHeight(t.x, t.z), z: t.z } : null, zoom, 1.1);
     for (const c of shownInside) c.hidden = true;
