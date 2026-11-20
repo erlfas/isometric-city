@@ -14,8 +14,10 @@
 //   - the game's own text (src/game/**): every literal passed to L('...') is a line id that
 //     exists, as is every literal that looks like one of our ids (its first part is one of the
 //     line ids' first parts, e.g. 'hint.tlak'); no string literal with words in it is written to
-//     textContent / innerHTML / title / placeholder / aria-label (UI text lives in lines.en.json).
-// Clue, item and ending checks come with M4-M6.
+//     textContent / innerHTML / title / placeholder / aria-label (UI text lives in lines.en.json);
+//   - items (M3): story/items.json against lines.en.json, public/models/items.glb and the Ink,
+//     both ways (see the items section below).
+// Clue and ending checks come with M4-M6.
 //
 // usage: node scripts/story_lint.mjs        (exit code 1 on any problem; runs in pre-commit)
 import fs from 'node:fs';
@@ -25,7 +27,7 @@ import { compileStory, STORY_DIR } from './build_story.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** Knots the game enters by name (src/game/story.ts), besides the speakers' own. */
-const GAME_ENTRIES = ['ambient', 'show_something'];
+const GAME_ENTRIES = ['ambient', 'show_something', 'pick_up', 'examine', 'use_on', 'show_to', 'show_aside', 'combine'];
 const ID = /^[a-z0-9_]+(\.[a-z0-9_]+)+$/;
 const VARIANTS = ['m', 'f'];
 
@@ -180,6 +182,84 @@ if (json) {
   for (const k of knots) if (!seen.has(k) && !externals.has(k)) bad(`ink: knot "${k}" cannot be reached from an entry point`);
 }
 const nInk = used.size;
+
+// ---------------------------------------------------------------- items and hotspots (M3)
+// story/items.json against lines.en.json, items.glb and the Ink, both ways:
+//   - I1-I18 (case section 8) each once; name / desc / variants' ids exist in lines.en.json
+//     (and count as used); verb show | give; a variant names its flag;
+//   - hotspots: ids unique; kind item (with an existing item) or fixed (with a name id);
+//     at = 3 numbers; every model (model / models / item_<id>) is a node of items.glb;
+//   - items.glb: every item_<id> node is an item, every spot_* node is some hotspot's model;
+//   - the Ink: every "I.." literal is an item; every `target == "..."` is an item or a
+//     hotspot; every hotspot has a look (`target == "<id>"` in items.ink's examine).
+const ITEM_ID = /^I\d+$/;
+const itemsData = readJson('items.json');
+const itemIds = new Set(), hotIds = new Set();
+const lineRef = (id, where) => {
+  if (typeof id !== 'string' || !byId.has(id)) bad(`${where}: ${JSON.stringify(id)} is not a line id`);
+  else use(id, where);
+};
+for (const it of itemsData.items ?? []) {
+  if (!it || !ITEM_ID.test(it.id ?? '')) { bad(`items.json: bad item id ${JSON.stringify(it?.id)}`); continue; }
+  if (itemIds.has(it.id)) bad(`items.json: duplicate item ${it.id}`);
+  itemIds.add(it.id);
+  lineRef(it.name, `items.json ${it.id}.name`);
+  lineRef(it.desc, `items.json ${it.id}.desc`);
+  if (it.verb !== 'show' && it.verb !== 'give') bad(`items.json: ${it.id}.verb must be show or give`);
+  for (const v of it.variants ?? []) {
+    if (!v.flag) bad(`items.json: ${it.id}: a variant without a flag`);
+    if (v.name) lineRef(v.name, `items.json ${it.id} variant ${v.flag}`);
+    if (v.desc) lineRef(v.desc, `items.json ${it.id} variant ${v.flag}`);
+  }
+}
+for (let n = 1; n <= 18; n++) if (!itemIds.has(`I${n}`)) bad(`items.json: I${n} is missing (the case's items are I1-I18)`);
+/** Node names of public/models/items.glb (its JSON chunk). */
+const glbNodes = (() => {
+  const f = path.join(ROOT, 'public', 'models', 'items.glb');
+  if (!fs.existsSync(f)) { bad('public/models/items.glb is missing (build_assets.py -- items)'); return new Set(); }
+  const b = fs.readFileSync(f);
+  const json = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'));
+  return new Set((json.nodes ?? []).map((n) => n.name));
+})();
+const modelsUsed = new Set();
+for (const h of itemsData.hotspots ?? []) {
+  const where = `items.json hotspot ${h?.id}`;
+  if (!h?.id || !/^[a-z0-9_]+$/.test(h.id)) { bad(`items.json: bad hotspot id ${JSON.stringify(h?.id)}`); continue; }
+  if (hotIds.has(h.id) || itemIds.has(h.id)) bad(`${where}: duplicate id`);
+  hotIds.add(h.id);
+  if (h.kind === 'item') {
+    if (!itemIds.has(h.item)) bad(`${where}: item ${JSON.stringify(h.item)} is not in items`);
+    if (h.name) lineRef(h.name, where);
+  } else if (h.kind === 'fixed') lineRef(h.name, `${where}.name`);
+  else bad(`${where}: kind must be item or fixed`);
+  if (!Array.isArray(h.at) || h.at.length !== 3 || h.at.some((v) => typeof v !== 'number')) bad(`${where}: at must be [x, y, z]`);
+  if (h.reach && h.reach !== 'ground' && h.reach !== 'table') bad(`${where}: reach must be ground or table`);
+  const models = h.models?.length ? h.models.map((m) => m.model) : [h.model ?? `item_${h.item}`];
+  for (const m of models) {
+    modelsUsed.add(m);
+    if (!glbNodes.has(m)) bad(`${where}: model ${m} is not a node of items.glb`);
+  }
+}
+for (const id of itemIds) if (glbNodes.size && !glbNodes.has(`item_${id}`)) bad(`items.glb: no node item_${id}`);
+for (const n of glbNodes) {
+  if (n.startsWith('item_') && !itemIds.has(n.slice(5))) bad(`items.glb: node ${n} is not an item of items.json`);
+  if (n.startsWith('spot_') && !modelsUsed.has(n)) bad(`items.glb: node ${n} is no hotspot's model`);
+}
+{
+  const ink = fs.readdirSync(STORY_DIR).filter((n) => n.endsWith('.ink'))
+    .map((n) => [n, fs.readFileSync(path.join(STORY_DIR, n), 'utf8').replace(/\/\/.*$/gm, '')]);
+  for (const [n, src] of ink) {
+    for (const m of src.matchAll(/"(I\d+)"/g)) if (!itemIds.has(m[1])) bad(`ink ${n}: "${m[1]}" is not an item of items.json`);
+    for (const m of src.matchAll(/\btarget\s*==\s*"([^"]*)"/g)) {
+      if (!itemIds.has(m[1]) && !hotIds.has(m[1])) bad(`ink ${n}: target "${m[1]}" is neither an item nor a hotspot`);
+    }
+  }
+  const itemsInk = ink.find(([n]) => n === 'items.ink')?.[1] ?? '';
+  const start = itemsInk.indexOf('=== examine(');
+  const next = itemsInk.indexOf('\n===', itemsInk.indexOf('\n', start));
+  const examine = start < 0 ? '' : itemsInk.slice(start, next < 0 ? undefined : next);
+  for (const id of hotIds) if (!examine.includes(`target == "${id}"`)) bad(`items.ink: examine has no look at hotspot "${id}"`);
+}
 
 // ---------------------------------------------------------------- the game's own text
 const tsFiles = [];

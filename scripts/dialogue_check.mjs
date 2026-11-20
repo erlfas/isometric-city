@@ -5,7 +5,8 @@
 //      double-click guard). Esc on the first line: everything is put back (camera, sound, clock,
 //      Jan's loops, the warden let go) and the warden calls after Jan; talking to him again
 //      takes the questioning up from the start, played to the end taking every aside (who
-//      asks, refusing the letter, "Show him something...", the drowned scribe); the clock
+//      asks, refusing the letter, "Show him something..." with the satchel: Mikołaj's letter
+//      too early, the wrong thing for the seal, then the letter, the drowned scribe); the clock
 //      stands meanwhile, portraits are drawn, the Ink variables and flags are set, the controls
 //      hint follows;
 //   2. the postilion, talked to while the wagon stands at the gate (he sits his horse);
@@ -51,9 +52,11 @@ async function clean(what, partnerId) {
       gain: L.audio.debugState().townGain, dialogue: L.audio.debugState().dialogue,
       summoned: i >= 0 ? sim.isSummoned(i) : false, carried: i >= 0 ? sim.isCarried(i) : false,
       janAnim: jan.activityAnim ?? null, janGesture: jan.gesture ?? null, janFace: jan.faceYaw ?? null,
-      inDialogue: document.body.classList.contains('in-dialogue') };
+      inDialogue: document.body.classList.contains('in-dialogue'),
+      satchel: L.game.items().open || L.audio.debugState().satchel === true };
   })()`);
   const bad = [];
+  if (s.satchel) bad.push('satchel left open');
   if (s.state !== 'idle') bad.push(`state ${s.state}`);
   if (s.cam) bad.push('camera override left');
   if (s.pair) bad.push('ghosting pair left');
@@ -66,19 +69,30 @@ async function clean(what, partnerId) {
   if (bad.length) fail(`${what}: ${bad.join(', ')}`);
 }
 
-/** Play the open conversation, choosing by `prefer` (ids in order); returns the picks. */
+/** Play the open conversation, choosing by `prefer` (ids in order); returns the picks (and
+ *  `show:<item>` for each item shown from the satchel). "Show him something..." is taken once
+ *  before the letter is asked for (Mikołaj's letter: the warden wants the questions answered
+ *  first) and at the letter: first the wrong item (turned away), then the letter (I1). */
 async function play(prefer) {
   const picked = [];
-  let shown = false;
+  let shows = 0, wrong = false;
   for (let steps = 0; steps < 200; steps++) {
     const d = await D();
     if (d.state !== 'open') break;
     if (!d.clockHeld) fail('clock not held while talking');
-    if (d.choices.length) {
+    if (d.showing) {
+      const it = await g('__lublin.game.items()');
+      if (it.mode !== 'show' || !it.open) fail(`satchel not open to show (mode ${it.mode})`);
+      const atLetter = d.history.includes('watch.day.e1.scribe.02') || d.history.includes('watch.day.e1.clerk.02');
+      const item = atLetter && wrong ? 'I1' : 'I2';
+      if (atLetter) wrong = true;
+      picked.push(`show:${item}`);
+      await g(`__lublin.game.showItem(${JSON.stringify(item)})`);
+    } else if (d.choices.length) {
       const ids = d.choices.map((c) => c.id);
-      let id = prefer.find((p) => ids.includes(p) && (!p.startsWith('choice.show.') || !shown));
-      if (!id) id = ids.find((x) => !x.startsWith('choice.show.'));
-      if (id.startsWith('choice.show.')) shown = true;
+      let id = prefer.find((p) => ids.includes(p) && (!p.startsWith('choice.show.') || shows === 0));
+      if (!id) id = ids.find((x) => !x.startsWith('choice.show.')) ?? ids[0];
+      if (id.startsWith('choice.show.')) shows++;
       picked.push(id);
       await g(`__lublin.game.choose(${ids.indexOf(id) + 1})`);
     } else await g('__lublin.game.advance()');
@@ -142,16 +156,22 @@ else {
 await until('__lublin.game.dialogue().ease >= 1 && __lublin.game.dialogue().portraits >= 2', 5000);
 const hourOpen = await g('__lublin.sim.simTimeHours');
 const PREFER = ['choice.e1.name.ask', 'choice.show.him', 'choice.e1.name.scribe', 'choice.e1.letter.refuse',
-  'choice.e1.letter.show', 'choice.e1.ask.scribe', 'choice.e1.thanks'];
+  'choice.e1.ask.scribe', 'choice.e1.thanks'];
 const picked = [...pre, ...await play(PREFER)];
 const e1 = await g('({ d: __lublin.game.dialogue(), hour: __lublin.sim.simTimeHours, done: __lublin.game.storyVar("e1_done"), letter: __lublin.game.storyVar("letter_shown") })');
 console.log(`  picked: ${picked.join(' > ')}`);
 console.log(`  ${e1.d.history.length} lines; e1_done ${e1.done}, letter_shown ${e1.letter}, flags ${e1.d.flags.join(',')}; portraits ${e1.d.portraits}`);
 console.log(`  clock ${hourOpen.toFixed(3)} at the first line -> ${e1.hour.toFixed(3)} at the end`);
 if (!e1.done || !e1.letter || !e1.d.flags.includes('e1_done')) fail('E1 variables/flags not set');
-for (const p of ['choice.e1.name.ask', 'choice.show.him', 'choice.e1.letter.refuse', 'choice.e1.letter.show', 'choice.e1.ask.scribe', 'choice.e1.thanks']) {
+for (const p of ['choice.e1.name.ask', 'choice.show.him', 'choice.e1.letter.refuse', 'show:I2', 'show:I1', 'choice.e1.ask.scribe', 'choice.e1.thanks']) {
   if (!picked.includes(p)) fail(`choice ${p} never offered`);
 }
+// the satchel's show (M3): the early answer (before the letter), the wrong item turned away
+for (const id of ['watch.day.show.early.01', 'watch.day.e1.letter.wrong.01', 'jan.e1.letter.show.01']) {
+  if (!e1.d.history.includes(id)) fail(`line ${id} never said`);
+}
+const itAfter = await g('__lublin.game.items()');
+if (itAfter.open || itAfter.mode) fail('satchel left open after E1');
 if (!e1.d.history.includes('jan.e1.ask.scribe.02')) fail('Jan\'s thought never came');
 if (Math.abs(e1.hour - hourOpen) > 0.01) fail('the clock ran during the conversation');
 await clean('E1 to the end', op0.warden);
