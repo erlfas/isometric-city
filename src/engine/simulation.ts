@@ -285,6 +285,9 @@ export class SimulationEngine {
   // Time & Clock state
   public simTimeHours: number = 9.0; // Starts at 9:00 AM (Terce - Royal Fair Opening)
   public isPaused: boolean = false;
+  /** The clock stands (the story game's open conversation, satchel or journal) while the
+   *  citizens still move: unlike isPaused, which freezes everything. */
+  public clockHeld = false;
   public currentBellKey: string = 'terce';
   public currentBellInfo: BellHourInfo;
 
@@ -799,11 +802,14 @@ export class SimulationEngine {
 
   public update(dt: number): void {
     if (this.isPaused) return;
-    const dh = dt * this.hoursPerSec;
-    this.simTimeHours = (this.simTimeHours + dh) % 24.0;
-    this.clock += dh;
-    this.checkBellHour();
-    this.checkSystemicEvents();
+    // clockHeld (a conversation is open): people go on walking and standing, the day does not.
+    if (!this.clockHeld) {
+      const dh = dt * this.hoursPerSec;
+      this.simTimeHours = (this.simTimeHours + dh) % 24.0;
+      this.clock += dh;
+      this.checkBellHour();
+      this.checkSystemicEvents();
+    }
 
     this.acc += dt;
     let steps = 0;

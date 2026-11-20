@@ -21,7 +21,8 @@ Checks:
      is used by exactly one kit (parallel kit authors overwrite a shared name). A work spot
      tag other than work/stand/sell/guard (anchor_spot in build_assets.py) names a loop file
      too; the sim plays it there whatever the kit. So does a kit.trades "anim" (a trade's own
-     loop, e.g. the saddler's stitch); spot and trade loops may be shared.
+     loop, e.g. the saddler's stitch); spot and trade loops may be shared. Loops played by
+     name from simulation.ts or src/game/ (the conversation's talk / listen) count as used.
   8. Vegetation and wildlife triangle budgets (MODEL_TRIS, by model name prefix); wildlife parts
      have pivots (check_animal).
 """
@@ -306,8 +307,11 @@ def main():
             fail(f"{', '.join(kits)}: kit.anim '{anim}' has no src/engine/work-anims/{anim}.ts")
         if len(kits) > 1:
             fail(f"work-anims/{anim}.ts is used by {len(kits)} kits ({', '.join(kits)}); give each kit its own loop")
-    # Loops the simulation plays by name (Citizen.activityAnim), whatever the kit.
+    # Loops the simulation plays by name (Citizen.activityAnim), whatever the kit; and those
+    # the story game plays (src/game/: the conversation's talk and listen loops).
     sim_src = open(os.path.join(os.path.dirname(WORK_ANIMS), "simulation.ts"), encoding="utf-8").read()
+    for f in glob.glob(os.path.join(SRC, "game", "**", "*.ts"), recursive=True):
+        sim_src += open(f, encoding="utf-8").read()
     for anim, models in sorted(spot_anims.items()):
         if anim not in anim_files:
             fail(f"{', '.join(sorted(models))}: spot tag '{anim}' has no src/engine/work-anims/{anim}.ts")

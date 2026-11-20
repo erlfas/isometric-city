@@ -79,6 +79,8 @@ const MAX_ACTIVE_EMITTERS = 5;
 const DOOR_RATE = 3;   // door sounds per second, sustained
 const DOOR_BURST = 4;
 const MUSIC_LEVEL = 0.35;
+/** Town bus gain while a conversation is open: -6 dB (docs/rpg_plan.md section 1). */
+const DIALOGUE_DUCK = 0.501;
 const KEY_MUTED = 'lublin.audio.muted';
 const KEY_MUSIC = 'lublin.audio.music';
 
@@ -101,6 +103,12 @@ export class Soundscape {
   public musicOn = readFlag(KEY_MUSIC, true);
 
   private ctx: AudioContext | null = null;
+  /** The town's sounds (sfx, ambience, reverb): ducked by DIALOGUE_DUCK while a conversation is open. */
+  private townBus!: GainNode;
+  /** The dialogue's own sounds (page turns, voices): not ducked, not positioned. */
+  private uiBus!: GainNode;
+  private inDialogue = false;
+  private voiceEl: HTMLAudioElement | null = null;
   private sfx!: GainNode;
   private ambience!: GainNode;
   private crowdBus!: GainNode;
@@ -245,6 +253,41 @@ export class Soundscape {
     this.duck(t + dur + 1);
   }
 
+  /** A conversation opens or closes (src/game/conversation.ts): the town ducks 6 dB over
+   *  ~0.3 s and comes back; the music is left alone. */
+  public setDialogue(on: boolean): void {
+    this.inDialogue = on;
+    const ctx = this.ctx;
+    if (!ctx) return;
+    this.townBus.gain.setTargetAtTime(on ? DIALOGUE_DUCK : 1, ctx.currentTime, 0.1);
+    if (!on) this.stopVoice();
+  }
+
+  /** A page turned: one per dialogue line. */
+  public pageTurn(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    R.pageTurn(ctx, this.uiBus, ctx.currentTime + 0.01, this.noise, 0.32);
+  }
+
+  /** Play a recorded line (story/lines.en.json voice.file) on the dialogue bus; the one before
+   *  stops. False when audio is not running (the caller paces by reading time instead). */
+  public playVoice(url: string): boolean {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return false;
+    this.stopVoice();
+    const el = new Audio(url);
+    ctx.createMediaElementSource(el).connect(this.uiBus);
+    el.play().catch(() => { /* blocked or missing: the line still shows */ });
+    this.voiceEl = el;
+    return true;
+  }
+
+  public stopVoice(): void {
+    this.voiceEl?.pause();
+    this.voiceEl = null;
+  }
+
   /** A citizen's speech bubble: a murmured phrase from where they stand. */
   public voice(x: number, z: number, female: boolean): void {
     const ctx = this.ctx;
@@ -343,6 +386,8 @@ export class Soundscape {
       context: this.ctx?.state ?? 'none',
       muted: this.isMuted,
       music: this.musicOn,
+      dialogue: this.inDialogue,
+      townGain: this.townBus ? +this.townBus.gain.value.toFixed(3) : null,
       musicPlaying: !!this.musicEl && !this.musicEl.paused,
       musicTime: this.musicEl?.currentTime ?? 0,
       crowd: +this.crowd.toFixed(2),
@@ -370,19 +415,27 @@ export class Soundscape {
     master.gain.value = 0.85;
     master.connect(limiter).connect(ctx.destination);
 
+    // The town (every positioned sound, the beds and their reverb) on one bus, which the
+    // dialogue ducks; the music and the dialogue's own sounds (uiBus) go round it.
+    this.townBus = ctx.createGain();
+    this.townBus.gain.value = this.inDialogue ? DIALOGUE_DUCK : 1;
+    this.townBus.connect(master);
+    this.uiBus = ctx.createGain();
+    this.uiBus.gain.value = 0.9;
+    this.uiBus.connect(master);
     this.sfx = ctx.createGain();
     this.sfx.gain.value = 0.9;
-    this.sfx.connect(master);
+    this.sfx.connect(this.townBus);
     this.ambience = ctx.createGain();
     this.ambience.gain.value = 0.7;
-    this.ambience.connect(master);
+    this.ambience.connect(this.townBus);
 
     const reverb = ctx.createConvolver();
     reverb.buffer = R.makeReverbIR(ctx);
     const wet = ctx.createGain();
     wet.gain.value = 0.55;
     this.reverbSend = ctx.createGain();
-    this.reverbSend.connect(reverb).connect(wet).connect(master);
+    this.reverbSend.connect(reverb).connect(wet).connect(this.townBus);
 
     // murmured syllables: muffled by distance and walls
     const crowdLp = ctx.createBiquadFilter();

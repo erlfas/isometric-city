@@ -4,7 +4,7 @@ import type { CityPlan, Citizen, River } from '../types';
 import { riverBand, riverFrames, type RiverFrame, type XZ } from './river-course';
 import { RiverWater } from './river';
 import { TextureLibrary } from './texture-library';
-import { CitizenCrowd } from './citizen-crowd';
+import { CitizenCrowd, PORTRAIT_LAYER } from './citizen-crowd';
 import { DoorLeaves, nightFactor } from './door-leaves';
 import { ChimneySmoke } from './chimney-smoke';
 import { Wind } from './wind';
@@ -191,6 +191,10 @@ export class ThreeIsometricRenderer {
    *  pan (panBy) shifts the view for PAN_HOLD s or until they move; jumpTo / snapTo free the
    *  camera (debug views) until recentre(). */
   public focusCitizen: Citizen | null = null;
+  /** Where the view is held this frame instead of easing to the target (the story game's
+   *  conversation framing, src/game/conversation.ts, sets it every frame): look-at point on
+   *  the ground and zoom. Null = normal. */
+  public cameraOverride: { x: number; z: number; zoom: number } | null = null;
   private free = false;
   private panOffset = new THREE.Vector3();
   private panHold = 0;
@@ -1269,8 +1273,16 @@ totalEmissiveRadiance += vec3(${g.r.toFixed(3)}, ${g.g.toFixed(3)}, ${g.b.toFixe
 
     // Smooth camera center lerping
     this.clampTarget();
-    this.currentPos.lerp(this.targetPos, Math.min(1.0, dt * 8.0));
-    this.zoom += (this.targetZoom - this.zoom) * Math.min(1.0, dt * 10.0);
+    const o = this.cameraOverride;
+    if (o) {
+      // Held by the game (conversation framing): the target and zoom stay the player's, so
+      // the view eases back to them by the lerp below once the override is dropped.
+      this.currentPos.set(o.x, 0, o.z);
+      this.zoom = o.zoom;
+    } else {
+      this.currentPos.lerp(this.targetPos, Math.min(1.0, dt * 8.0));
+      this.zoom += (this.targetZoom - this.zoom) * Math.min(1.0, dt * 10.0);
+    }
 
     // Smooth rotation angle lerping
     let diff = this.targetRotationAngle - this.currentRotationAngle;
@@ -1674,6 +1686,91 @@ totalEmissiveRadiance += vec3(${g.r.toFixed(3)}, ${g.g.toFixed(3)}, ${g.b.toFixe
     this.wind.update(performance.now() * 0.001);
     this.river?.update(this.camera, this.groundView(this.riverView), this.dirLight);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  private portraitRig: { cam: THREE.OrthographicCamera; rt: THREE.WebGLRenderTarget; lights: THREE.Light[];
+    buf: Float32Array; big: HTMLCanvasElement; out: HTMLCanvasElement; bg: THREE.Color } | null = null;
+
+  /**
+   * A head-and-shoulders portrait of a standing citizen, drawn offscreen from their model as
+   * posed this frame (the story game's dialogue panel, src/game/portraits.ts). Only the
+   * citizens' meshes are seen (PORTRAIT_LAYER), lit by the portrait's own key and fill lights
+   * (on that layer only: the town's render never sees them) against a dark warm ground, from
+   * `side` radians off the citizen's front (their faceYaw), near enough that anyone standing a
+   * metre or more in front of them is behind the camera. Returns a PNG data URL `px` square,
+   * or null (indoors, or drawn on the far path, whose decimated meshes make a crude portrait).
+   */
+  public renderPortrait(c: Citizen, px = 160, side = 0.5): string | null {
+    if (c.hidden || this.crowd.stats().lod !== 0) return null;
+    const S = 2; // drawn at twice the size and scaled down (cheap antialiasing)
+    let rig = this.portraitRig;
+    if (!rig) {
+      const cam = new THREE.OrthographicCamera(-0.42, 0.42, 0.42, -0.42, 0.05, 1.6);
+      cam.layers.set(PORTRAIT_LAYER);
+      const key = new THREE.DirectionalLight(0xfff0dc, 2.6);
+      const rim = new THREE.DirectionalLight(0xbcd0ff, 0.9);
+      const fill = new THREE.HemisphereLight(0xe8dcc8, 0x3a2e22, 1.1);
+      for (const l of [key, rim, fill]) { l.layers.set(PORTRAIT_LAYER); this.scene.add(l); }
+      this.scene.add(key.target, rim.target);
+      const rt = new THREE.WebGLRenderTarget(px * S, px * S, { type: THREE.FloatType, depthBuffer: true });
+      const big = document.createElement('canvas');
+      big.width = big.height = px * S;
+      const out = document.createElement('canvas');
+      out.width = out.height = px;
+      rig = this.portraitRig = { cam, rt, lights: [key, rim, fill], buf: new Float32Array(px * S * px * S * 4), big, out,
+        bg: new THREE.Color(0x2a2017) };
+    }
+    const { cam, rt, lights, buf, big, out, bg } = rig;
+    const yaw = (c.faceYaw ?? 0) + side;
+    const hx = c.currentX ?? 0, hz = c.currentZ ?? 0, hy = (c.y ?? 0) + 1.55;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    cam.position.set(hx + fx * 0.75, hy + 0.05, hz + fz * 0.75);
+    cam.lookAt(hx, hy, hz);
+    cam.updateMatrixWorld();
+    // key from the front-left and above, a cool rim from behind-right
+    const [key, rim] = lights as THREE.DirectionalLight[];
+    key.position.set(hx + Math.sin(yaw + 0.8) * 3, hy + 2.2, hz + Math.cos(yaw + 0.8) * 3);
+    key.target.position.set(hx, hy, hz);
+    rim.position.set(hx - Math.sin(yaw - 0.6) * 3, hy + 1.5, hz - Math.cos(yaw - 0.6) * 3);
+    rim.target.position.set(hx, hy, hz);
+    for (const l of [key, rim, key.target, rim.target]) l.updateMatrixWorld();
+
+    const r = this.renderer;
+    const bgWas = this.scene.background, fogWas = this.scene.fog;
+    const clear = r.getClearColor(new THREE.Color()), clearA = r.getClearAlpha();
+    this.scene.background = bg;
+    this.scene.fog = null;
+    r.setRenderTarget(rt);
+    r.setClearColor(bg, 1);
+    r.clear();
+    r.render(this.scene, cam);
+    r.setRenderTarget(null);
+    r.setClearColor(clear, clearA);
+    this.scene.background = bgWas;
+    this.scene.fog = fogWas;
+    const n = px * S;
+    r.readRenderTargetPixels(rt, 0, 0, n, n, buf);
+    // linear -> sRGB, flipped (GL rows go up)
+    const g = big.getContext('2d')!;
+    const img = g.createImageData(n, n);
+    const enc = (v: number) => {
+      const x = Math.min(1, Math.max(0, v));
+      return 255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055);
+    };
+    for (let y = 0; y < n; y++) {
+      const src = (n - 1 - y) * n * 4, dst = y * n * 4;
+      for (let x = 0; x < n * 4; x += 4) {
+        img.data[dst + x] = enc(buf[src + x]);
+        img.data[dst + x + 1] = enc(buf[src + x + 1]);
+        img.data[dst + x + 2] = enc(buf[src + x + 2]);
+        img.data[dst + x + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    const o = out.getContext('2d')!;
+    o.imageSmoothingQuality = 'high';
+    o.drawImage(big, 0, 0, px, px);
+    return out.toDataURL('image/png');
   }
 
   /**

@@ -496,6 +496,15 @@ export function doorClose(ctx: BaseAudioContext, out: AudioNode, t: number, nois
   latch(ctx, out, t + 0.03 + Math.random() * 0.03, noise, peak * 0.7);
 }
 
+/** A parchment page turned (one per dialogue line): a dry rustle rising and falling, the
+ *  sheet's flap at the end. */
+export function pageTurn(ctx: BaseAudioContext, out: AudioNode, t: number, noise: Noise, peak: number): void {
+  const dur = 0.22 + Math.random() * 0.06;
+  noiseBurst(ctx, out, t, noise.white, 'bandpass', 2600 + Math.random() * 700, 0.9, peak * 0.5, dur, 0.07);
+  noiseBurst(ctx, out, t + 0.03, noise.pink, 'highpass', 1400, 0.7, peak * 0.35, dur * 0.8, 0.05);
+  noiseBurst(ctx, out, t + dur * 0.85, noise.brown, 'lowpass', 700, 0.8, peak * 0.6, 0.06, 0.004);
+}
+
 /** Dog bark: a falling, nasal sawtooth with a breathy edge. */
 export function bark(ctx: BaseAudioContext, out: AudioNode, t: number, noise: Noise, peak: number): void {
   const n = 1 + Math.floor(Math.random() * 3);

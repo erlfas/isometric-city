@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type { Citizen } from '../types';
 import { WORK_ANIMS, type WorkAnim, type WorkPose } from './work-anims';
+import { applyGesture } from './gestures';
+
+/** Extra layer the citizens' meshes are on: the portrait camera sees only them (and its own
+ *  lights), not the town (three-renderer.ts renderPortrait). */
+export const PORTRAIT_LAYER = 30;
 
 /**
  * Draws all citizens, at two levels of detail.
@@ -488,6 +493,7 @@ export class CitizenCrowd {
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
       mesh.name = arch.name;
+      mesh.layers.enable(PORTRAIT_LAYER);
       for (const pc of arch.pieces) mesh.addGeometry(pc.geometry);
       this.scene.add(mesh);
       // One pooled instance from the start: three creates a batch's colour texture on the
@@ -515,6 +521,7 @@ export class CitizenCrowd {
         mesh.frustumCulled = false;
         mesh.visible = false;
         mesh.name = `${arch.name}:${PARTS[fs.part]}:far`;
+        mesh.layers.enable(PORTRAIT_LAYER);
         this.scene.add(mesh);
         idx[fs.part] = this.farBatches.length;
         this.farBatches.push({ mesh, mats: mesh.instanceMatrix.array as Float32Array, cits, masks, count: 0,
@@ -724,7 +731,8 @@ export class CitizenCrowd {
         wp.legL = 0; wp.legR = 0; wp.bob = 0;
         const anim = c.activityAnim ?? (c.state === 'WORKING' || c.state === 'PATROLLING' ? 'work' : 'idle');
         if (anim === 'work') this.workAnim[i]?.(t, wp);
-        else if (anim !== 'idle') WORK_ANIMS[anim]?.(t, wp); // gossip, pay, draw_water (M7)
+        else if (anim !== 'idle') WORK_ANIMS[anim]?.(t, wp); // gossip, pay, draw_water (M7); talk, listen
+        if (c.gesture) applyGesture(c.gesture, wp); // a one-off over the loop (the story's # gesture: tags)
         armL = armL * m.amp + wp.armL * still;
         armR = armR * m.amp + wp.armR * still;
         headPitch = wp.headPitch * still;

@@ -110,6 +110,9 @@ export interface Citizen {
   carrying?: 'bread' | 'water';
   /** Driven by the player (src/game/player.ts), not by life.ts: SimulationEngine.driveTo / steerControlled. */
   controlled?: boolean;
+  /** A one-off gesture played over the standing pose (engine/gestures.ts): its name and the
+   *  seconds since it began (advanced by whoever set it; dropped once past its length). */
+  gesture?: { name: string; t: number };
   /** Fixed appearance instead of the one drawn from the id (citizen-crowd.ts): the kit
    *  (char_*; else picked by trade in three-renderer.ts), variant choices (group -> option)
    *  and slot colours (slot -> hex), applied over the random look. */
