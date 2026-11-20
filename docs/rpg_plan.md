@@ -3,7 +3,7 @@
 This turns the city simulation into a story game. The player is **Jan of Sandomierz**, a scribe newly arrived in Lublin in 1392. He solves the death of his predecessor by walking the living town, talking to its people and collecting evidence.
 
 - Story content: [`docs/story/case_drowned_scribe.md`](story/case_drowned_scribe.md) (the case document; accepted 2026-11-15).
-- Status: **M2 built** on branch `rpg-m2` (2026-11-20), awaiting review. Updated 2026-11-20 for the stable, the wagon and riding.
+- Status: **M2 built** on branch `rpg-m2` (2026-11-20), reviewed and the review's fixes in (2026-11-20). Updated 2026-11-20 for the stable, the wagon and riding.
 
 ---
 
@@ -142,10 +142,15 @@ Each milestone ends playable and checked with `shoot.mjs`/`probe.mjs`, `npm run 
 - **As built (2026-11-20):**
   - The opening fades in with Jan standing beside the halted wagon at 10:00 (`src/game/opening.ts`). He is not carried as a passenger: the wagon's riders belong to `wagon.ts`, and its position is a function of the clock, so `setTime(10)` puts it at its stand (8:30 departure + 90 min). The warden is the day guard posted at `gate_krakow`, cast as `watch_day` ("Mszczuj").
   - Debug hashes skip the opening and keep M1's start (perf and `jan_check` unchanged); `#opening` forces it.
-  - Lines advance on their own after their voice or reading time; a click, tap or Space goes on sooner.
-  - The clock holds (`sim.clockHeld`) but citizens keep moving: a full pause froze the town mid-stride.
-  - Zoom 10 kept: the full figures read well (screenshots in the M2 report).
+  - Pacing (after review): story conversations wait on every line for a click, tap or Space (a pulsing ▸), as does any line with a `# hint:`; ambient chatter goes on by itself (voice `ended`, else 1.6 s + 70 ms a character). A knot sets it with `# pace:click|auto` at its top. A second click within 280 ms of a new line is ignored (double-clicks skipped lines). The last 6 lines can be looked back on (up arrow or the "…" button).
+  - The clock holds (`sim.holdClock`/`releaseClock`, a counter for the satchel and journal later) but citizens keep moving: a full pause froze the town mid-stride.
+  - Zoom 10 kept: the full figures read well. The camera's pan, zoom and turn are locked while talking. Whatever stands between the camera and either speaker is ghosted, a town gate included, but only inside the pair's screen rectangle (the gate tower filled the frame).
+  - Someone the game cannot hold (called to the wagon, leading a horse) or carried is not talked to: a toast says why and the card greys Talk out. The postilion can be talked to while the wagon stands. A conversation ends if the partner is taken away (indoors, onto the wagon, > 3.5 m). Jan stops when it opens; tapping elsewhere or Esc while he walks up calls it off; a walk-up that cannot get there gives up with a toast.
+  - Esc before the end of E1: the warden calls after Jan once and goes back to his post; talking to him there starts the questioning again (`e1_done` is set only at the real end).
+  - All game text (UI labels, toasts, hints, fallbacks) is in `story/lines.en.json`, through `L(id)`; hints have `.keys` / `.touch` wordings. Jan's aside about Mikołaj's letter is a `# thought` (a toast), not said to the warden. Ambient lines have a `night` bucket (21–5) and separate baker / brewer / butcher groups.
+  - Voices: one reused audio element; the next line's file is fetched ahead; ambient speakers voiced either sex have `voice.variants` (m / f) chosen by the citizen.
   - Sędziwój's night wicket stays an automatic toast (now a line id).
+  - Two generated names fixed in `generate_city_plan.py` (same RNG draws, so only names changed in `city_plan.json`): "Polska" → "Dobrochna", the epithet "Złotnik" → "Rymarz" (it gave a stonemason "Barbara Złotnik", read as the story's goldsmith).
 
 ### M3 — Items
 - Hotspots (items plus inspectable fixed objects), hover outline and label, pick-up animations and the fly-to-satchel effect.

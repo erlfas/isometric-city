@@ -3,12 +3,18 @@
 //   - the Ink compiles without errors;
 //   - no Ink output is raw text: every printed string and every choice label is a line id;
 //   - every id used (Ink output, choice labels, `# hint:` tags, and id literals in src/**/*.ts)
-//     exists in lines.en.json, and every entry there is used;
+//     exists in lines.en.json, and every entry there is used; a hint id may instead have a
+//     `.touch` and a `.keys` wording (lines.ts hintText), and then both must exist;
 //   - ids are unique, entries are well formed ({ id, speaker, text, voice: { voiceId, file,
-//     durationMs } }), every line's speaker and every `# speaker:` tag is in speakers.json,
-//     `# gesture:` tags name a known gesture;
+//     durationMs[, variants: { m, f }] } }), voice files exist, every line's speaker and every
+//     `# speaker:` tag is in speakers.json, `# gesture:` tags name a gesture of
+//     src/engine/gestures.ts, `# pace:` is click or auto;
 //   - every knot can be reached from an entry point (the speakers' knots, `ambient`,
-//     `show_something`) by diverts, tunnels, choices or function calls.
+//     `show_something`) by diverts, tunnels, choices or function calls;
+//   - the game's own text (src/game/**): every literal passed to L('...') is a line id that
+//     exists, as is every literal that looks like one of our ids (its first part is one of the
+//     line ids' first parts, e.g. 'hint.tlak'); no string literal with words in it is written to
+//     textContent / innerHTML / title / placeholder / aria-label (UI text lives in lines.en.json).
 // Clue, item and ending checks come with M4-M6.
 //
 // usage: node scripts/story_lint.mjs        (exit code 1 on any problem; runs in pre-commit)
@@ -18,21 +24,38 @@ import { fileURLToPath } from 'node:url';
 import { compileStory, STORY_DIR } from './build_story.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-/** Gestures the game plays (src/engine/gestures.ts GESTURES). */
-const GESTURES = new Set(['nod', 'shrug', 'cross', 'point', 'turn_away']);
 /** Knots the game enters by name (src/game/story.ts), besides the speakers' own. */
 const GAME_ENTRIES = ['ambient', 'show_something'];
 const ID = /^[a-z0-9_]+(\.[a-z0-9_]+)+$/;
+const VARIANTS = ['m', 'f'];
 
 const problems = [];
 const bad = (msg) => problems.push(msg);
 const readJson = (f) => JSON.parse(fs.readFileSync(path.join(STORY_DIR, f), 'utf8'));
+
+/** The gestures the game plays: the keys of GESTURES in src/engine/gestures.ts (one source). */
+function gestureNames() {
+  const src = fs.readFileSync(path.join(ROOT, 'src', 'engine', 'gestures.ts'), 'utf8').replace(/\r\n/g, '\n');
+  const start = src.indexOf('export const GESTURES');
+  if (start < 0) { bad('gestures.ts: no GESTURES table'); return new Set(); }
+  const body = src.slice(start, src.indexOf('\n};', start));
+  return new Set([...body.matchAll(/^ {2}([a-z_]+): \{/gm)].map((m) => m[1]));
+}
+const GESTURES = gestureNames();
+if (!GESTURES.size) bad('gestures.ts: no gestures found in GESTURES');
 
 // ---------------------------------------------------------------- data files
 const lines = readJson('lines.en.json');
 const speakers = readJson('speakers.json');
 const speakerIds = new Set(speakers.map((s) => s.id));
 const byId = new Map();
+const voiceOk = (v, where) => {
+  if (!v || typeof v.voiceId !== 'string' || typeof v.file !== 'string' || typeof v.durationMs !== 'number') {
+    bad(`lines: ${where}: voice must be { voiceId, file, durationMs }`);
+    return;
+  }
+  if (v.file && !fs.existsSync(path.join(ROOT, 'public', v.file.replace(/^\//, '')))) bad(`lines: ${where}: voice file ${v.file} is missing`);
+};
 for (const l of lines) {
   if (!l || typeof l.id !== 'string' || !ID.test(l.id)) { bad(`lines: bad id ${JSON.stringify(l?.id)}`); continue; }
   if (byId.has(l.id)) bad(`lines: duplicate id ${l.id}`);
@@ -40,18 +63,25 @@ for (const l of lines) {
   if (typeof l.text !== 'string' || !l.text.trim()) bad(`lines: ${l.id} has no text`);
   if (typeof l.speaker !== 'string') bad(`lines: ${l.id} has no speaker field ("" for none)`);
   else if (l.speaker && !speakerIds.has(l.speaker)) bad(`lines: ${l.id}: unknown speaker "${l.speaker}"`);
-  const v = l.voice;
-  if (!v || typeof v.voiceId !== 'string' || typeof v.file !== 'string' || typeof v.durationMs !== 'number') {
-    bad(`lines: ${l.id}: voice must be { voiceId, file, durationMs }`);
-  } else if (v.file && !fs.existsSync(path.join(ROOT, 'public', v.file.replace(/^\//, '')))) {
-    bad(`lines: ${l.id}: voice file ${v.file} is missing`);
+  voiceOk(l.voice, l.id);
+  const vars = l.voice?.variants;
+  if (vars !== undefined) {
+    if (!vars || typeof vars !== 'object') bad(`lines: ${l.id}: voice.variants must be { m?, f? }`);
+    else for (const [k, v] of Object.entries(vars)) {
+      if (!VARIANTS.includes(k)) bad(`lines: ${l.id}: voice variant "${k}" (only m, f)`);
+      voiceOk(v, `${l.id} (variant ${k})`);
+    }
   }
 }
 for (const s of speakers) {
   if (!s.id || typeof s.name !== 'string' || typeof s.trade !== 'string' || typeof s.voiceDescription !== 'string') {
     bad(`speakers: ${JSON.stringify(s.id)} needs { id, name, trade, voiceDescription }`);
   }
+  if (s.variants !== undefined) {
+    for (const k of Object.keys(s.variants ?? {})) if (!VARIANTS.includes(k)) bad(`speakers: ${s.id}: variant "${k}" (only m, f)`);
+  }
 }
+const prefixes = new Set([...byId.keys()].map((id) => id.split('.')[0]));
 
 // ---------------------------------------------------------------- the compiled Ink
 const { json, errors, warnings } = compileStory();
@@ -59,6 +89,19 @@ for (const e of errors) bad(`ink: ${e}`);
 for (const w of warnings) console.warn(`warning: ink: ${w}`);
 const used = new Map(); // id -> where
 const use = (id, where) => { if (!used.has(id)) used.set(id, where); };
+/** An id the game shows: the line itself, or (a hint) its two device wordings. True if it resolves. */
+const resolve = (id, where) => {
+  const keys = `${id}.keys`, touch = `${id}.touch`;
+  if (byId.has(keys) || byId.has(touch)) {
+    if (!byId.has(keys) || !byId.has(touch)) bad(`${where}: ${id} needs both ${keys} and ${touch}`);
+    use(keys, where); use(touch, where);
+    if (byId.has(id)) use(id, where);
+    return true;
+  }
+  if (!byId.has(id)) return false;
+  use(id, where);
+  return true;
+};
 
 if (json) {
   const story = JSON.parse(json);
@@ -112,7 +155,8 @@ if (json) {
     const val = rest.join(':').trim();
     if (key === 'speaker' && !speakerIds.has(val)) bad(`ink: ${knot}: # speaker:${val} is not in speakers.json`);
     else if (key === 'gesture' && !GESTURES.has(val.split('@')[0])) bad(`ink: ${knot}: unknown gesture "${val}"`);
-    else if (key === 'hint') known(val, knot);
+    else if (key === 'pace' && val !== 'click' && val !== 'auto') bad(`ink: ${knot}: # pace:${val} (click or auto)`);
+    else if (key === 'hint' && !resolve(val, `ink:${knot}`)) bad(`ink: ${knot} uses unknown hint id ${val}`);
   };
   walk(root.slice(0, -1), '(top)');
   for (const k of knots) walk(named[k], k);
@@ -135,8 +179,9 @@ if (json) {
   }
   for (const k of knots) if (!seen.has(k) && !externals.has(k)) bad(`ink: knot "${k}" cannot be reached from an entry point`);
 }
+const nInk = used.size;
 
-// ---------------------------------------------------------------- ids the game uses directly
+// ---------------------------------------------------------------- the game's own text
 const tsFiles = [];
 const scan = (dir) => {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -145,18 +190,43 @@ const scan = (dir) => {
   }
 };
 scan(path.join(ROOT, 'src'));
+const GAME_DIR = path.join(ROOT, 'src', 'game') + path.sep;
+/** Words in a literal once ${...} and markup are taken out. */
+const hasWords = (s) => /[A-Za-z]{2,}/.test(s.replace(/\$\{[^}]*\}/g, '').replace(/<[^>]*>/g, ''));
+const lineOf = (src, k) => src.slice(0, k).split('\n').length;
 for (const f of tsFiles) {
   const src = fs.readFileSync(f, 'utf8');
+  const rel = path.relative(ROOT, f);
+  const game = f.startsWith(GAME_DIR);
   for (const m of src.matchAll(/['"`]([a-z0-9_]+(?:\.[a-z0-9_]+)+)['"`]/g)) {
-    if (byId.has(m[1])) use(m[1], path.relative(ROOT, f));
+    const id = m[1];
+    if (resolve(id, rel)) continue;
+    // in the game's code, something shaped like one of our ids must be one
+    if (game && prefixes.has(id.split('.')[0])) bad(`${rel}:${lineOf(src, m.index)}: unknown line id '${id}'`);
+  }
+  // L('...') anywhere: the literal must exist
+  for (const m of src.matchAll(/\bL\(\s*(['"`])([^'"`]*)\1\s*\)/g)) {
+    if (!resolve(m[2], rel)) bad(`${rel}:${lineOf(src, m.index)}: L('${m[2]}') is not a line id`);
+  }
+  if (!game) continue;
+  // UI text written straight into the page
+  for (const m of src.matchAll(/\.(textContent|innerText|innerHTML|title|placeholder)\s*=\s*(['"`])((?:\\.|(?!\2)[^\\])*)\2/g)) {
+    if (hasWords(m[3])) bad(`${rel}:${lineOf(src, m.index)}: text written to ${m[1]}; put it in story/lines.en.json and use L()`);
+    if (m[1] === 'innerHTML') {
+      for (const a of m[3].matchAll(/\b(title|aria-label|placeholder|alt)="([^"]*)"/g)) {
+        if (hasWords(a[2])) bad(`${rel}:${lineOf(src, m.index)}: ${a[1]}="${a[2]}" in markup; set it with L()`);
+      }
+    }
+  }
+  for (const m of src.matchAll(/setAttribute\(\s*['"](title|aria-label|placeholder|alt)['"]\s*,\s*(['"`])((?:\\.|(?!\2)[^\\])*)\2/g)) {
+    if (hasWords(m[3])) bad(`${rel}:${lineOf(src, m.index)}: text in ${m[1]}; put it in story/lines.en.json and use L()`);
   }
 }
 for (const id of byId.keys()) if (!used.has(id)) bad(`lines: ${id} is never used (not in the Ink, not in src/)`);
 
-const nInk = [...used.values()].filter((w) => !w.includes(path.sep) && !w.endsWith('.ts')).length;
 if (problems.length) {
   for (const p of problems) console.error(`story_lint: ${p}`);
   console.error(`story_lint: FAIL (${problems.length} problem${problems.length > 1 ? 's' : ''})`);
   process.exit(1);
 }
-console.log(`story_lint: OK (${byId.size} lines, ${speakers.length} speakers, ${nInk} ids used in Ink, ${used.size - nInk} by the game)`);
+console.log(`story_lint: OK (${byId.size} lines, ${speakers.length} speakers, ${GESTURES.size} gestures, ${nInk} ids used in Ink, ${used.size - nInk} by the game)`);

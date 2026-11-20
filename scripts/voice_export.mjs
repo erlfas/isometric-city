@@ -1,4 +1,4 @@
-// Lines grouped per speaker, for batch text-to-speech (docs/rpg_plan.md section 1: voices
+// Lines grouped per speaker (and per voice variant, m / f, for speakers cast either way), for batch text-to-speech (docs/rpg_plan.md section 1: voices
 // later, e.g. ElevenLabs). Writes one JSON file per speaker: the speaker (name, trade, voice
 // description, voiceId if speakers.json has one) and its lines, each with the file name the
 // game expects (public/voice/<id>.mp3). After generating the audio, run voice_import.mjs.
@@ -29,15 +29,24 @@ fs.mkdirSync(outDir, { recursive: true });
 let files = 0, total = 0;
 for (const s of speakers) {
   if (only && s.id !== only) continue;
-  const mine = lines.filter((l) => l.speaker === s.id && spoken(l) && (!missingOnly || !l.voice.file));
-  if (!mine.length) continue;
-  const out = {
-    speaker: { id: s.id, name: s.name, trade: s.trade, voiceDescription: s.voiceDescription,
-      voiceId: s.voiceId ?? '', voiced: s.id !== 'jan' },
-    lines: mine.map((l) => ({ id: l.id, text: l.text, file: `public/voice/${l.id}.mp3` })),
-  };
-  fs.writeFileSync(path.join(outDir, `${s.id}.json`), JSON.stringify(out, null, 2) + '\n');
-  files++; total += mine.length;
-  console.log(`${s.id.padEnd(18)} ${String(mine.length).padStart(4)} lines${out.speaker.voiced ? '' : '  (unvoiced)'}`);
+  // A speaker cast for either sex (speakers.json `variants`) is recorded twice: a man's and a
+  // woman's voice, one file each (`<speaker>.m.json` -> public/voice/<id>.m.mp3, and .f); the
+  // game picks by the citizen who says it (lines.ts voiceFor).
+  const takes = s.variants ? Object.keys(s.variants).filter((k) => k === 'm' || k === 'f') : [null];
+  for (const k of takes) {
+    const has = (l) => (k ? !!l.voice.variants?.[k]?.file : !!l.voice.file);
+    const mine = lines.filter((l) => l.speaker === s.id && spoken(l) && (!missingOnly || !has(l)));
+    if (!mine.length) continue;
+    const out = {
+      speaker: { id: s.id, name: s.name, trade: s.trade, voiceDescription: s.voiceDescription,
+        variant: k ?? undefined, sex: k === 'm' ? 'male' : k === 'f' ? 'female' : undefined,
+        voiceId: (k ? s.variants[k]?.voiceId : s.voiceId) ?? '', voiced: s.id !== 'jan' },
+      lines: mine.map((l) => ({ id: l.id, text: l.text, file: `public/voice/${l.id}${k ? `.${k}` : ''}.mp3` })),
+    };
+    const name = k ? `${s.id}.${k}` : s.id;
+    fs.writeFileSync(path.join(outDir, `${name}.json`), JSON.stringify(out, null, 2) + '\n');
+    files++; total += mine.length;
+    console.log(`${name.padEnd(20)} ${String(mine.length).padStart(4)} lines${out.speaker.voiced ? '' : '  (unvoiced)'}`);
+  }
 }
 console.log(`voice_export: ${total} lines in ${files} files -> ${path.relative(process.cwd(), outDir) || '.'}`);

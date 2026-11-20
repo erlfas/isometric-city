@@ -1,7 +1,9 @@
 // Write voice files back into story/lines.en.json: for every public/voice/<id>.mp3 whose id
 // is a line, set voice.file ("/voice/<id>.mp3") and voice.durationMs (read from the MP3's
 // frames; the game paces the line by it), and voice.voiceId from the speaker's `voiceId` in
-// speakers.json when there is one. Lines whose file has gone get their voice cleared with
+// speakers.json when there is one. A variant file public/voice/<id>.m.mp3 (or .f.mp3: speakers
+// cast for either sex, voice_export.mjs) goes into voice.variants.m (or .f), its voiceId from
+// the speaker's `variants.m.voiceId`. Lines whose file has gone get their voice cleared with
 // --prune. Only works on the data: no API call.
 //
 // usage: node scripts/voice_import.mjs [--dir public/voice] [--dry-run] [--prune]
@@ -56,24 +58,40 @@ export function mp3DurationMs(buf) {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const lines = JSON.parse(fs.readFileSync(LINES, 'utf8'));
   const speakers = JSON.parse(fs.readFileSync(path.join(ROOT, 'story', 'speakers.json'), 'utf8'));
-  const voiceOf = new Map(speakers.map((s) => [s.id, s.voiceId ?? '']));
+  const speakerOf = new Map(speakers.map((s) => [s.id, s]));
   const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.mp3')) : [];
   const byId = new Map(lines.map((l) => [l.id, l]));
+  const EMPTY = () => ({ voiceId: '', file: '', durationMs: 0 });
   let set = 0, cleared = 0;
   const unknown = [];
   for (const f of files) {
-    const id = f.slice(0, -4);
+    // <id>.mp3, or <id>.m.mp3 / <id>.f.mp3 (a variant)
+    const m = /^(.*?)(?:\.([mf]))?\.mp3$/.exec(f);
+    const id = m[1], k = m[2] ?? null;
     const l = byId.get(id);
     if (!l) { unknown.push(f); continue; }
     const durationMs = mp3DurationMs(fs.readFileSync(path.join(dir, f)));
-    l.voice = { voiceId: voiceOf.get(l.speaker) || l.voice?.voiceId || '', file: `/voice/${f}`, durationMs };
+    const sp = speakerOf.get(l.speaker);
+    l.voice ??= EMPTY();
+    if (k) {
+      l.voice.variants ??= {};
+      l.voice.variants[k] = { voiceId: sp?.variants?.[k]?.voiceId || l.voice.variants[k]?.voiceId || '', file: `/voice/${f}`, durationMs };
+    } else {
+      l.voice = { ...l.voice, voiceId: sp?.voiceId || l.voice.voiceId || '', file: `/voice/${f}`, durationMs };
+    }
     set++;
-    console.log(`${id.padEnd(34)} ${String(durationMs).padStart(6)} ms`);
+    console.log(`${(k ? `${id} (${k})` : id).padEnd(38)} ${String(durationMs).padStart(6)} ms`);
   }
   if (prune) {
-    const have = new Set(files.map((f) => f.slice(0, -4)));
+    const have = new Set(files);
     for (const l of lines) {
-      if (l.voice?.file && !have.has(l.id)) { l.voice = { voiceId: '', file: '', durationMs: 0 }; cleared++; }
+      const v = l.voice;
+      if (!v) continue;
+      if (v.file && !have.has(`${l.id}.mp3`)) { Object.assign(v, EMPTY()); cleared++; }
+      for (const k of Object.keys(v.variants ?? {})) {
+        if (v.variants[k]?.file && !have.has(`${l.id}.${k}.mp3`)) { delete v.variants[k]; cleared++; }
+      }
+      if (v.variants && !Object.keys(v.variants).length) delete v.variants;
     }
   }
   for (const f of unknown) console.warn(`voice_import: ${f} matches no line id (ignored)`);
@@ -85,8 +103,11 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       if (k && group !== prev && group.split('.')[0] !== prev.split('.')[0]) out += '\n';
       prev = group;
       const v = l.voice ?? { voiceId: '', file: '', durationMs: 0 };
+      const one = (x) => `{ "voiceId": ${JSON.stringify(x.voiceId)}, "file": ${JSON.stringify(x.file)}, "durationMs": ${x.durationMs}`;
+      const vars = v.variants && Object.keys(v.variants).length
+        ? `, "variants": { ${Object.entries(v.variants).map(([n, x]) => `${JSON.stringify(n)}: ${one(x)} }`).join(', ')} }` : '';
       out += `  { "id": ${JSON.stringify(l.id)}, "speaker": ${JSON.stringify(l.speaker)}, "text": ${JSON.stringify(l.text)}, `
-        + `"voice": { "voiceId": ${JSON.stringify(v.voiceId)}, "file": ${JSON.stringify(v.file)}, "durationMs": ${v.durationMs} } }`
+        + `"voice": ${one(v)}${vars} } }`
         + (k < lines.length - 1 ? ',' : '') + '\n';
     });
     fs.writeFileSync(LINES, out + ']\n');
