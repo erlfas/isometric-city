@@ -10,7 +10,7 @@ import type { CitizenCard } from './ui/citizen-card';
  * on a building with a door, walk in through the door nearest the click; on open ground,
  * walk there. `run` (double-click / double-tap / Shift+click) runs instead of walking.
  * Buildings dithered to ghosts (between the camera and Jan) are seen through, not picked.
- * Items and examine (right-click) come in M3.
+ * Hotspots and the item in hand (M3) go first (`before`: items-play.ts).
  */
 export class Interact {
   /** Walk target marker (world), shown until Jan arrives or is told otherwise. */
@@ -36,7 +36,12 @@ export class Interact {
     return this.renderer.pickBuilding(sx, sy, this.sim.buildings.all);
   }
 
+  /** Asked first (src/game/items-play.ts): true if the tap was for a hotspot or the item in
+   *  hand, and nothing else should happen. */
+  before: ((sx: number, sy: number, touch: boolean) => boolean) | null = null;
+
   tap(sx: number, sy: number, touch: boolean, run = false): void {
+    if (this.before?.(sx, sy, touch)) { this.card.hide(); this.target = null; return; }
     const c = this.citizenAt(sx, sy, touch ? 36 : 28);
     if (c) {
       this.card.show(c);

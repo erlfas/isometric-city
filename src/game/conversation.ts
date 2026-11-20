@@ -33,9 +33,13 @@ import { tradeLabel } from './ui/citizen-card';
  *   or a reading time. `# pace:click|auto` sets it per knot. A second click within
  *   ADVANCE_GUARD of a new line is ignored (a double-click does not skip one);
  * - choices are numbered (keys 1-9); story conversations add the standing "Show him
- *   something..." option; the up arrow or the "..." button shows the last lines (backlog);
- *   Esc ends it. It also ends if the other person is taken away (indoors, onto the wagon)
- *   or ends up too far from Jan.
+ *   something..." option (M3): the satchel opens over the panel (`onShowRequest`), the item
+ *   picked gets its reaction (items.ink show_aside, its own flow) and the choices come back; a
+ *   story choice labelled choice.show.* opens it too and its branch reads `shown`; the up
+ *   arrow or the "..." button shows the last lines (backlog); Esc ends it. It also ends if
+ *   the other person is taken away (indoors, onto the wagon) or ends up too far from Jan;
+ * - an item used on someone (cursor-as-item, `talkTo(c, item)`): the conversation is its
+ *   reaction (items.ink show_to).
  * Portraits (portraits.ts) are drawn once the pair is framed and cached.
  */
 /** Zoom while talking (world units visible vertically; plan section 5: 14 if 10 looks crude). */
@@ -82,7 +86,9 @@ export class Conversation {
   private pace: Pace = 'click';
   private shown: Shown | null = null;
   private choicesShown: PanelChoice[] = [];
-  private choiceMap: (number | 'show')[] = [];
+  /** Per choice shown: the story's choice index, the standing "Show him something...", or a
+   *  story choice that opens the satchel ({ show: index }). */
+  private choiceMap: (number | 'show' | { show: number })[] = [];
   private aside: StoryLine[] = [];
   private inAside = false;
   private inAsideReturn = false;
@@ -106,6 +112,14 @@ export class Conversation {
   onClosed: ((partner: Citizen, knot: string) => void) | null = null;
   /** A one-line toast (line id) near Jan. */
   onToast: ((lineId: string) => void) | null = null;
+  /** "Show him something..." (or a story choice labelled choice.show.*): open the satchel to
+   *  pick an item; `done(item)` with the item picked, or null when the player backs out (the
+   *  choices come back). False if it could not open (an empty satchel). */
+  onShowRequest: ((done: (item: string | null) => void) => boolean) | null = null;
+  /** An item used on the partner (cursor-as-item): the conversation is its reaction. */
+  private withItem: string | null = null;
+  /** Waiting for the satchel to give an item to show. */
+  private showing = false;
 
   private sim: SimulationEngine;
   private renderer: ThreeIsometricRenderer;
@@ -134,9 +148,12 @@ export class Conversation {
   get tapGuard(): boolean { return performance.now() - this.talkAt < TALK_TAP_GUARD_MS; }
 
   /** The knot a citizen's conversation starts at: their story speaker's, else `ambient`. */
-  knotFor(c: Citizen): { knot: string; args: (string | number)[]; story: boolean } {
+  knotFor(c: Citizen, item: string | null = null): { knot: string; args: (string | number)[]; story: boolean } {
     const sp = this.story.cast.get(c.id);
     const knot = sp ? this.lines.speaker(sp)?.knot : undefined;
+    // An item used on them: story/items.ink show_to decides (a story speaker's reaction, or
+    // the generic one by trade group).
+    if (item) return { knot: 'show_to', args: [knot ? sp! : '', ambientGroup(c), item], story: !!knot };
     if (knot) return { knot, args: [], story: true };
     return { knot: 'ambient', args: [ambientGroup(c), period(this.sim.simTimeHours)], story: false };
   }
@@ -150,14 +167,16 @@ export class Conversation {
     return null;
   }
 
-  /** Walk Jan up to a citizen (who waits) and talk. False if he cannot (a toast says why). */
-  talkTo(c: Citizen): boolean {
+  /** Walk Jan up to a citizen (who waits) and talk; with an item, to show or give it (the
+   *  conversation is its reaction). False if he cannot (a toast says why). */
+  talkTo(c: Citizen, item: string | null = null): boolean {
     if (this.state === 'open') return false;
     this.talkAt = performance.now();
-    if (this.state === 'approach' && this.partner === c) return true;
+    if (this.state === 'approach' && this.partner === c && this.withItem === item) return true;
     this.cancelApproach(false);
     const why = this.availability(c);
     if (why) { this.onToast?.(why); return false; }
+    this.withItem = item;
     this.partner = c;
     this.releaseHold = this.hold(c);
     const jan = this.player.jan;
@@ -180,9 +199,10 @@ export class Conversation {
   }
 
   /** Open the conversation now, wherever the two stand (the opening; tests). */
-  openWith(c: Citizen): void {
+  openWith(c: Citizen, item: string | null = null): void {
     if (this.state === 'open' || this.availability(c)) return;
     this.cancelApproach(false);
+    this.withItem = item;
     this.partner = c;
     this.releaseHold = this.hold(c);
     this.begin();
@@ -192,7 +212,9 @@ export class Conversation {
 
   private begin(): void {
     const c = this.partner!;
-    const k = this.knotFor(c);
+    const k = this.knotFor(c, this.withItem);
+    this.withItem = null;
+    this.showing = false;
     this.knot = k.knot; this.args = k.args; this.storyTalk = k.story;
     this.pace = k.story ? 'click' : 'auto';
     this.state = 'open';
@@ -323,12 +345,17 @@ export class Conversation {
     const opts = this.story.choices;
     const out: PanelChoice[] = [];
     this.choiceMap = [];
+    // A story choice labelled choice.show.* opens the satchel itself (its branch reads `shown`):
+    // then the standing option is not added beside it.
+    let inkShow = false;
     for (const o of opts) {
       out.push({ n: out.length + 1, text: this.lines.text(o.id) });
-      this.choiceMap.push(o.index);
+      const show = o.id.startsWith('choice.show.');
+      inkShow ||= show;
+      this.choiceMap.push(show ? { show: o.index } : o.index);
     }
-    if (this.storyTalk) {
-      // The standing option of every story conversation (M3: the satchel).
+    if (this.storyTalk && !inkShow) {
+      // The standing option of every story conversation: the satchel, then the reaction.
       out.push({ n: out.length + 1, text: this.lines.text(this.showId()) });
       this.choiceMap.push('show');
     }
@@ -369,13 +396,39 @@ export class Conversation {
     this.choicesShown = [];
     this.panel.setChoices([]);
     if (this.panel.backlogOpen) this.panel.setBacklog(null);
-    if (pick === 'show') {
-      this.aside = this.story.aside('show_something', [this.story.cast.get(this.partner!.id) ?? '']);
+    if (pick === 'show' || typeof pick === 'object') {
+      // The satchel opens over the panel; the item picked is shown (or nothing: the choices again).
+      const c = this.partner!;
+      const who = this.story.cast.get(c.id) ?? '';
+      this.showing = true;
+      const opened = this.onShowRequest?.((item) => {
+        if (!this.showing || this.state !== 'open' || this.partner !== c) return;
+        this.showing = false;
+        if (!item) { this.showChoices(); return; }
+        if (typeof pick === 'object') {
+          this.story.setShown(item);
+          this.story.choose(pick.show);
+        } else {
+          this.aside = this.story.aside('show_aside', [who, ambientGroup(c), item]);
+          this.inAside = true;
+        }
+        this.step();
+      }) ?? false;
+      if (opened) return true;
+      this.showing = false;
+      // nothing to show (or no satchel): Jan says so, and the choices come back
+      this.aside = this.story.aside('show_something', [who]);
       this.inAside = true;
-    } else this.story.choose(pick);
+      this.step();
+      return true;
+    }
+    this.story.choose(pick);
     this.step();
     return true;
   }
+
+  /** The satchel is open to pick something to show. */
+  get pickingToShow(): boolean { return this.showing; }
 
   /** The last lines (up arrow, the "..." button), or back to the conversation. */
   toggleBacklog(on = !this.panel.backlogOpen): void {
@@ -389,6 +442,7 @@ export class Conversation {
     if (this.state !== 'open') return;
     const c = this.partner!, jan = this.player.jan;
     this.state = 'idle';
+    this.showing = false;
     this.lineToken++;
     this.panel.hide();
     this.audio.setDialogue(false);
@@ -574,6 +628,7 @@ export class Conversation {
     if (stopJan) this.sim.stopControlled(this.player.jan.id);
     this.unhold();
     this.partner = null;
+    this.withItem = null;
   }
 
   /** Where Jan stands to talk: beside them across the screen, on his side, on free ground. */
@@ -622,6 +677,8 @@ export class Conversation {
       ease: +this.ease.toFixed(2),
       portraits: this.portraits.size,
       flags: [...this.story.flags],
+      /** The satchel is open to pick something to show. */
+      showing: this.showing,
       pace: this.pace,
       /** Seconds before the line goes on by itself; -1 = it waits for the player. */
       lineLeft: +this.lineLeft.toFixed(2),
@@ -633,7 +690,7 @@ export class Conversation {
 
   private choiceIds(): string[] {
     const ids = this.story.choices.map((c) => c.id);
-    if (this.storyTalk) ids.push(this.showId());
+    if (this.storyTalk && !ids.some((id) => id.startsWith('choice.show.'))) ids.push(this.showId());
     return ids;
   }
 }

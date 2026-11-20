@@ -37,6 +37,12 @@ export class Toast {
 
   get text(): string | null { return this.left > 0 ? this.el.textContent : null; }
 
+  /** Gone now (something else is shown where it stands: a hotspot's card). */
+  hide(): void {
+    this.left = 0;
+    this.el.style.display = 'none';
+  }
+
   update(renderer: ThreeIsometricRenderer, dt: number): void {
     if (this.left <= 0) return;
     this.left -= dt;

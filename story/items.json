@@ -1,0 +1,36 @@
+{
+  "_doc": "Story items and hotspots (RPG M3; docs/rpg_plan.md, docs/story/case_drowned_scribe.md section 8). items: the case's I1-I18; name / desc are line ids (story/lines.en.json, read through L()); verb = what using it on a person is called (show | give: the hover label; story/items.ink decides what happens); variants: another name / desc while a story flag is set; start: in the satchel at the start. The model is items.glb's node item_<id>. hotspots: things in the town. kind item = an item lying there (left-click picks it up; reach ground | table picks the animation); kind fixed = an inspectable object (left-click looks, an item can be used on it). at = [x, y, z] world (y: the surface it stands on), yaw (radians), scale (items are drawn a little larger than life to be seen); stand = [x, z] where Jan stands to reach it (default: the nearest walkable point, toward him); model or models (each with if / unless a flag) = items.glb nodes; if / unless = a flag the hotspot needs (or must not have) to be there; withdraw = market spots within this many metres are not handed out any more. Checked by scripts/story_lint.mjs.",
+  "items": [
+    { "id": "I1", "name": "item.i1.name", "desc": "item.i1.desc", "verb": "show", "start": true },
+    { "id": "I2", "name": "item.i2.name", "desc": "item.i2.desc", "verb": "show", "start": true },
+    { "id": "I3", "name": "item.i3.name", "desc": "item.i3.desc", "verb": "show" },
+    { "id": "I4", "name": "item.i4.name", "desc": "item.i4.desc", "verb": "show" },
+    { "id": "I5", "name": "item.i5.name", "desc": "item.i5.desc", "verb": "show" },
+    { "id": "I6", "name": "item.i6.name", "desc": "item.i6.desc", "verb": "show" },
+    { "id": "I7", "name": "item.i7.name", "desc": "item.i7.desc", "verb": "show" },
+    { "id": "I8", "name": "item.i8.name", "desc": "item.i8.desc", "verb": "show",
+      "variants": [ { "flag": "note_dry", "name": "item.i8.dry.name", "desc": "item.i8.dry.desc" } ] },
+    { "id": "I9", "name": "item.i9.name", "desc": "item.i9.desc", "verb": "show" },
+    { "id": "I10", "name": "item.i10.name", "desc": "item.i10.desc", "verb": "show" },
+    { "id": "I11", "name": "item.i11.name", "desc": "item.i11.desc", "verb": "show" },
+    { "id": "I12", "name": "item.i12.name", "desc": "item.i12.desc", "verb": "show" },
+    { "id": "I13", "name": "item.i13.name", "desc": "item.i13.desc", "verb": "give" },
+    { "id": "I14", "name": "item.i14.name", "desc": "item.i14.desc", "verb": "show" },
+    { "id": "I15", "name": "item.i15.name", "desc": "item.i15.desc", "verb": "show" },
+    { "id": "I16", "name": "item.i16.name", "desc": "item.i16.desc", "verb": "show" },
+    { "id": "I17", "name": "item.i17.name", "desc": "item.i17.desc", "verb": "give" },
+    { "id": "I18", "name": "item.i18.name", "desc": "item.i18.desc", "verb": "give" }
+  ],
+  "hotspots": [
+    { "id": "groschen", "kind": "item", "item": "I13", "at": [-178.45, 0, -83.55], "yaw": 0.6, "scale": 1.8, "reach": "ground" },
+    { "id": "desk", "kind": "fixed", "name": "spot.desk.name", "model": "spot_desk",
+      "at": [1.4, 0, 4.22], "yaw": 0, "stand": [1.3, 4.8], "withdraw": 1.8 },
+    { "id": "register_chest", "kind": "fixed", "name": "spot.chest.name",
+      "models": [ { "model": "spot_chest", "unless": "chest_open" }, { "model": "spot_chest_open", "if": "chest_open" } ],
+      "at": [0.0, 0, 4.2], "yaw": 0, "stand": [0.2, 4.8], "reach": "ground" },
+    { "id": "register", "kind": "fixed", "name": "spot.register.name", "model": "spot_register", "if": "chest_open",
+      "at": [1.35, 0.785, 4.32], "yaw": 0, "stand": [1.3, 4.8], "reach": "table" },
+    { "id": "keys", "kind": "item", "item": "I5", "at": [1.08, 0.785, 4.33], "yaw": 0.5, "scale": 1.6, "reach": "table",
+      "stand": [1.1, 4.8] }
+  ]
+}

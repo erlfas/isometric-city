@@ -7,13 +7,15 @@ import type { Citizen } from '../types';
  * text); tags carry the speaker, gestures and controls hints.
  *
  * - Shared variables: `day`, `hour` (kept current by the game), story flags as Ink VARs.
- * - External functions: give_item / take_item / has_item (the satchel: a set of item ids
- *   until M3), add_clue (a set until M4's journal), set_flag / has_flag (flags the game's
- *   events read, M5), gesture (played on the speaker, like the tag).
+ * - External functions: give_item / take_item / has_item (the satchel, `items`, in order),
+ *   add_clue (a set until M4's journal), set_flag / has_flag (flags the game's events read),
+ *   gesture (played on the speaker, like the tag).
  * - Entry points: one knot per story speaker (speakers.json `knot`), entered by the citizen
- *   cast as that speaker (`cast`); `ambient(group, period)` for everyone else;
- *   `show_something(who)` for the standing "Show him something..." option, run in its own
- *   flow so the conversation's choices are still there afterwards.
+ *   cast as that speaker (`cast`); `ambient(group, period)` for everyone else; the items'
+ *   knots (story/items.ink: pick_up, examine, use_on, show_to, show_aside, combine, run by
+ *   src/game/items-play.ts); `show_something(who)` for "Show him something..." with an empty
+ *   satchel. Asides run in their own flow so the conversation's choices are still there
+ *   afterwards. The Ink variable `shown` holds the item picked for a `choice.show.*` choice.
  */
 export interface StoryLine {
   id: string;
@@ -58,20 +60,29 @@ export class GameStory {
   /** Citizen id -> story speaker id (speakers.json), for those cast in the story. */
   readonly cast = new Map<string, string>();
   readonly flags = new Set<string>();
-  /** The satchel until M3: Jan starts with his letter of appointment, Mikołaj's letter, a few groschen. */
-  readonly items = new Set<string>(['I1', 'I2', 'I13']);
+  /** The satchel, in the order things went into it (src/game/inventory.ts fills the start
+   *  items from story/items.json). Changed only through give / take. */
+  readonly items = new Set<string>();
   readonly clues = new Set<string>();
   /** `gesture(name)` called from Ink (the tag is the usual way). */
   onGesture: ((name: string) => void) | null = null;
   onFlag: ((name: string) => void) | null = null;
+  /** Something went into the satchel (true) or out of it (false), from Ink or the game. */
+  onItem: ((id: string, added: boolean) => void) | null = null;
+  /** A clue was found (the first time). */
+  onClue: ((id: string) => void) | null = null;
 
   constructor(json: unknown) {
     const s = new Story(json as string);
     s.allowExternalFunctionFallbacks = true;
-    s.BindExternalFunction('give_item', (id: string) => { this.items.add(id); }, false);
-    s.BindExternalFunction('take_item', (id: string) => { this.items.delete(id); }, false);
+    s.BindExternalFunction('give_item', (id: string) => { this.give(id); }, false);
+    s.BindExternalFunction('take_item', (id: string) => { this.take(id); }, false);
     s.BindExternalFunction('has_item', (id: string) => this.items.has(id), true);
-    s.BindExternalFunction('add_clue', (id: string) => { this.clues.add(id); }, false);
+    s.BindExternalFunction('add_clue', (id: string) => {
+      if (this.clues.has(id)) return;
+      this.clues.add(id);
+      this.onClue?.(id);
+    }, false);
     s.BindExternalFunction('set_flag', (name: string) => { this.flags.add(name); this.onFlag?.(name); }, false);
     s.BindExternalFunction('has_flag', (name: string) => this.flags.has(name), true);
     s.BindExternalFunction('gesture', (name: string) => { this.onGesture?.(name); }, false);
@@ -102,6 +113,22 @@ export class GameStory {
 
   /** An Ink variable (debug and checks). */
   variable(name: string): unknown { return this.story.variablesState[name]; }
+
+  /** Into the satchel (no-op if it is there). */
+  give(id: string): void {
+    if (this.items.has(id)) return;
+    this.items.add(id);
+    this.onItem?.(id, true);
+  }
+
+  /** Out of the satchel (given away). */
+  take(id: string): void {
+    if (!this.items.delete(id)) return;
+    this.onItem?.(id, false);
+  }
+
+  /** The item picked in the satchel for a `choice.show.*` choice (Ink's `shown`). */
+  setShown(id: string): void { this.story.variablesState['shown'] = id; }
 
   /** Start a conversation at a knot (with arguments for `ambient`). */
   begin(knot: string, args: (string | number)[] = []): void {

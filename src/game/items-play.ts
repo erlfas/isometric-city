@@ -1,0 +1,561 @@
+import type { Citizen } from '../types';
+import type { SimulationEngine } from '../engine/simulation';
+import type { ThreeIsometricRenderer } from '../engine/three-renderer';
+import type { Soundscape } from '../engine/audio';
+import { GESTURES } from '../engine/gestures';
+import type { Player } from './player';
+import type { GameStory } from './story';
+import { touchDevice, L, type Lines } from './lines';
+import { fill, type Inventory } from './inventory';
+import { standPoint, type Hotspot, type Hotspots } from './hotspots';
+import type { ItemViews } from './item-views';
+import type { Remarks } from './remarks';
+import type { Conversation } from './conversation';
+import type { SatchelMode, SatchelPanel } from './ui/satchel-panel';
+import type { ItemHud } from './ui/item-hud';
+
+/**
+ * Items in play (docs/rpg_plan.md section 1 "Items", M3): picking things up, looking at them,
+ * the satchel, the item in hand (cursor-as-item), using, showing, giving and combining.
+ *
+ * In the town (left-click / tap; Interact asks here first):
+ * - a hotspot that is an item: Jan walks to it, bends to the ground or reaches across the
+ *   table (gestures reach_ground / reach_table), and at the moment his hand is there the item
+ *   leaves the town and its icon flies to the satchel button; then his remark (Ink pick_up);
+ * - a fixed hotspot: he walks over and looks (Ink examine); right-click (a long press on
+ *   touch) looks from where he stands;
+ * - touch: the first tap on a hotspot outlines it and opens a card with its name, Take / Look;
+ *   a second tap on it (or the card's button) acts;
+ * - with an item in hand: a person -> Jan walks up and the conversation is the reaction (Ink
+ *   show_to: shown or given); a hotspot -> he walks there, reaches, Ink use_on; open ground ->
+ *   he walks there, the item stays in hand. Right-click, Esc or the chip's button put it back.
+ * The satchel (button, I / Tab): the clock holds and the town's sound ducks while it is open,
+ * the camera stays put; Use takes the selected item in hand, Look is Jan's closer look, a tile
+ * dragged onto another (or tapped with an item in hand) puts the two together (Ink combine).
+ * From a conversation ("Show him something...") it opens to pick what to show.
+ * Remarks go over Jan's head, or into the satchel while it is open.
+ */
+/** When the hand reaches the item, as a share of the gesture. */
+const GRAB_AT = 0.48;
+/** Give up walking to a hotspot after this long (s), plus this much a metre. */
+const WALK_GIVEUP = 20;
+const WALK_PER_M = 0.9;
+/** Close enough to reach (m): to the stand point, or to the hotspot itself. */
+const AT_STAND = 0.9;
+const AT_HOTSPOT = 1.9;
+/** Items glint within this distance of Jan (m). */
+const GLINT_RANGE = 16;
+
+type ActionKind = 'take' | 'look' | 'use';
+interface Action {
+  kind: ActionKind;
+  h: Hotspot;
+  item: string | null;
+  phase: 'walk' | 'do';
+  t: number;
+  dest: { x: number; z: number };
+  limit: number;
+  gesture: string | null;
+  grabbed: boolean;
+}
+
+export class ItemPlay {
+  /** The item in hand (the cursor), or null. */
+  held: string | null = null;
+  private action: Action | null = null;
+  private mode: SatchelMode | null = null;
+  private showDone: ((item: string | null) => void) | null = null;
+  private holdingClock = false;
+  /** Touch: the hotspot whose card is up. */
+  private chosen: Hotspot | null = null;
+  private mouse = { x: 0, y: 0, on: false };
+  private selected: string | null = null;
+  /** Remark ids said, in order (checks), and the last aside's lines. */
+  readonly said: string[] = [];
+
+  private sim: SimulationEngine;
+  private renderer: ThreeIsometricRenderer;
+  private audio: Soundscape;
+  private player: Player;
+  private story: GameStory;
+  private lines: Lines;
+  private inv: Inventory;
+  private hot: Hotspots;
+  private views: ItemViews;
+  private remarks: Remarks;
+  private conv: Conversation;
+  private satchel: SatchelPanel;
+  private hud: ItemHud;
+  /** A toast (line id) over Jan. */
+  onToast: ((id: string) => void) | null = null;
+  /** The first item glint may bring the items hint (not over the opening's own toasts). */
+  hintReady: (() => boolean) | null = null;
+  /** A hotspot's card opened (touch): the toast over Jan makes way. */
+  onCard: (() => void) | null = null;
+  private hinted = false;
+
+  constructor(d: { sim: SimulationEngine; renderer: ThreeIsometricRenderer; audio: Soundscape; player: Player;
+    story: GameStory; lines: Lines; inventory: Inventory; hotspots: Hotspots; views: ItemViews; remarks: Remarks;
+    conversation: Conversation; satchel: SatchelPanel; hud: ItemHud }) {
+    this.sim = d.sim; this.renderer = d.renderer; this.audio = d.audio; this.player = d.player;
+    this.story = d.story; this.lines = d.lines; this.inv = d.inventory; this.hot = d.hotspots;
+    this.views = d.views; this.remarks = d.remarks; this.conv = d.conversation;
+    this.satchel = d.satchel; this.hud = d.hud;
+
+    const s = d.satchel;
+    s.onToggle = () => this.toggleSatchel();
+    s.onClose = () => this.closeSatchel();
+    s.onSelect = (id) => this.select(id);
+    s.onPrimary = (id) => (this.mode === 'show' ? this.pickToShow(id) : this.hold(id));
+    s.onSecondary = (id) => (this.mode === 'show' ? this.pickToShow(null) : id && this.look(id));
+    s.onCombine = (a, b) => this.combine(a, b);
+    d.hud.onDrop = () => this.drop();
+    d.hud.onCardClose = () => this.choose(null);
+    d.hud.onCardPrimary = () => { const h = this.chosen; this.choose(null); if (h) this.act(h); };
+    d.hud.onCardLook = () => { const h = this.chosen; this.choose(null); if (h) this.lookAt(h, true); };
+    d.remarks.sink = (text) => {
+      if (!this.satchel.open) return false;
+      const id = this.selected;
+      this.satchel.remark(text, id ? this.inv.desc(id) : '');
+      return true;
+    };
+    d.conversation.onShowRequest = (done) => this.openSatchel('show', done);
+    const flag = d.story.onFlag;
+    d.story.onFlag = (name) => { flag?.(name); this.hot.refresh(); this.refreshTiles(); };
+    const item = d.story.onItem;
+    d.story.onItem = (id, added) => {
+      item?.(id, added);
+      if (!added && this.held === id) this.drop();
+      if (!added && this.selected === id) this.selected = null;
+      if (added && !this.selected) this.selected = id;
+      this.refreshTiles();
+    };
+    const clue = d.story.onClue;
+    d.story.onClue = (id) => { clue?.(id); this.onToast?.('ui.clue.noted'); };
+  }
+
+  get satchelOpen(): boolean { return this.satchel.open; }
+  get satchelMode(): SatchelMode | null { return this.satchel.open ? this.mode : null; }
+  /** Walking to or doing something with a hotspot. */
+  get busy(): boolean { return !!this.action; }
+
+  // ---------------------------------------------------------------- the satchel
+
+  /** Open the satchel (show: from a conversation, `done` gets the item or null). */
+  openSatchel(mode: SatchelMode = 'browse', done: ((item: string | null) => void) | null = null): boolean {
+    if (mode === 'show' && !this.inv.list.length) return false;
+    if (this.satchel.open) this.closeSatchel(true);
+    this.mode = mode;
+    this.showDone = done;
+    this.choose(null);
+    this.cancelAction();
+    if (!this.holdingClock) { this.sim.holdClock(); this.holdingClock = true; }
+    this.audio.setSatchel(true);
+    this.audio.itemSound('flap');
+    this.player.releaseKeys();
+    this.sim.stopControlled(this.player.jan.id);
+    if (!this.selected || !this.inv.has(this.selected)) this.selected = this.inv.list[0] ?? null;
+    this.satchel.show(mode, this.lines.hintText('ui.satchel.hint'));
+    this.refreshTiles();
+    this.select(this.selected);
+    this.remarks.clear(); // what he was saying about the town does not belong beside the item
+    return true;
+  }
+
+  /** Close it; from a conversation's show, as backing out (unless `quiet`, when a new mode opens). */
+  closeSatchel(quiet = false): void {
+    if (!this.satchel.open) return;
+    this.satchel.hide();
+    this.views.view(null);
+    if (this.holdingClock) { this.sim.releaseClock(); this.holdingClock = false; }
+    this.audio.setSatchel(false);
+    if (!quiet) this.audio.itemSound('flap');
+    const done = this.showDone;
+    this.showDone = null;
+    this.mode = null;
+    this.remarks.clear(); // the satchel's remarks were about its items
+    if (done && !quiet) done(null);
+  }
+
+  toggleSatchel(): void {
+    if (this.satchel.open) this.closeSatchel(); else if (!this.conv.open) this.openSatchel('browse');
+  }
+
+  private refreshTiles(): void {
+    if (!this.satchel.open) return;
+    this.satchel.setTiles(this.inv.list.map((id) => ({ id, name: this.inv.name(id), icon: this.views.icon(id) })), this.held);
+    if (this.selected && !this.inv.has(this.selected)) this.selected = this.inv.list[0] ?? null;
+    this.select(this.selected);
+  }
+
+  /** Select an item in the satchel: it turns in the view, its name and description beside it. */
+  select(id: string | null): void {
+    if (id && !this.inv.has(id)) return;
+    this.selected = id;
+    if (!this.satchel.open) return;
+    this.views.view(id);
+    this.satchel.select(id, id ? this.inv.name(id) : '', id ? this.inv.desc(id) : '');
+  }
+
+  get selectedId(): string | null { return this.selected; }
+
+  /** Jan's closer look at an item in the satchel (Ink examine): his remarks, in the panel. */
+  look(id: string): void {
+    if (!this.inv.has(id)) return;
+    this.select(id);
+    this.remarks.clear();
+    this.sayAside('examine', [id]);
+  }
+
+  /** In show mode: show this item (null: back to the conversation's choices). */
+  pickToShow(id: string | null): void {
+    const done = this.showDone;
+    this.showDone = null;
+    this.closeSatchel(true);
+    this.audio.itemSound('flap');
+    done?.(id);
+  }
+
+  // ---------------------------------------------------------------- the item in hand
+
+  /** Take an item in hand: the cursor becomes it (the satchel closes). */
+  hold(id: string): boolean {
+    if (!this.inv.has(id)) return false;
+    this.held = id;
+    this.closeSatchel();
+    this.hud.setHeld(fill('ui.hold.label', { item: this.inv.name(id) }), this.views.icon(id));
+    return true;
+  }
+
+  /** Put the item back in the satchel. */
+  drop(): void {
+    if (!this.held) return;
+    this.held = null;
+    this.hud.setHeld(null, null);
+    this.hud.setLabel(null);
+    this.refreshTiles();
+  }
+
+  /** Put two items together (Ink combine): Jan's remarks. The item in hand goes back. */
+  combine(a: string, b: string): boolean {
+    if (a === b || !this.inv.has(a) || !this.inv.has(b)) return false;
+    this.drop();
+    this.remarks.clear();
+    this.audio.itemSound('use');
+    this.sayAside('combine', [a, b]);
+    this.refreshTiles();
+    return true;
+  }
+
+  // ---------------------------------------------------------------- the town
+
+  /** The mouse over the town (desktop): outline and label what is under it. */
+  hover(x: number, y: number, on = true): void {
+    this.mouse = { x, y, on };
+  }
+
+  /** A left-click or tap on the town. True if it was for an item or a hotspot (handled here);
+   *  false lets the town have it (walk, a citizen's card). */
+  tap(sx: number, sy: number, touch: boolean): boolean {
+    if (this.satchel.open || this.conv.open) return false;
+    const h = this.hot.pick(sx, sy, touch);
+    const c = this.held ? this.citizenAt(sx, sy, touch) : null;
+    if (this.held) {
+      if (c && (!h || this.nearer(c, h, sx, sy))) { this.useOnCitizen(c, this.held); return true; }
+      if (h) { this.useOn(h, this.held); return true; }
+      this.choose(null);
+      return false; // walks there, the item stays in hand
+    }
+    if (!h) { this.choose(null); return false; }
+    const other = this.citizenAt(sx, sy, touch);
+    if (other && this.nearer(other, h, sx, sy)) { this.choose(null); return false; }
+    if (touch && this.chosen !== h) { this.choose(h); return true; }
+    this.choose(null);
+    this.act(h);
+    return true;
+  }
+
+  /** Right-click: the item in hand goes back; else look at the hotspot under it from here. */
+  context(sx: number, sy: number): boolean {
+    if (this.held) { this.drop(); return true; }
+    const h = this.hot.pick(sx, sy, false);
+    if (!h) return false;
+    this.lookAt(h, false);
+    return true;
+  }
+
+  /** A long press (touch): look at the hotspot under the finger, from here. */
+  longPress(sx: number, sy: number): boolean {
+    const h = this.hot.pick(sx, sy, true);
+    if (!h) return false;
+    this.choose(null);
+    this.lookAt(h, false);
+    if ('vibrate' in navigator) navigator.vibrate?.(20);
+    return true;
+  }
+
+  /** Esc: put the item in hand back, or close the hotspot card. True if it did something. */
+  escape(): boolean {
+    if (this.held) { this.drop(); return true; }
+    if (this.chosen) { this.choose(null); return true; }
+    return false;
+  }
+
+  /** Touch: the hotspot whose card is up (null: none). */
+  private choose(h: Hotspot | null): void {
+    this.chosen = h;
+    if (!h) { this.hud.hideCard(); return; }
+    const primary = h.kind === 'item' ? L('ui.act.take') : null;
+    this.hud.showCard(this.hotName(h), primary);
+    this.onCard?.();
+  }
+
+  private hotName(h: Hotspot): string {
+    return h.item ? this.inv.name(h.item) : L(h.def.name ?? h.id);
+  }
+
+  private citizenAt(sx: number, sy: number, touch: boolean): Citizen | null {
+    const c = this.renderer.citizenAt(this.sim.citizens, sx, sy, touch ? 36 : 28);
+    return c && c !== this.player.jan && !c.hidden ? c : null;
+  }
+
+  /** The citizen is nearer the pointer on screen than the hotspot. */
+  private nearer(c: Citizen, h: Hotspot, sx: number, sy: number): boolean {
+    const p = this.renderer.worldToScreen(c.currentX ?? 0, 1.2, c.currentZ ?? 0);
+    const q = this.hot.screenOf(h);
+    return Math.hypot(p.x - sx, p.y - sy) < Math.hypot(q.x - sx, q.y - sy);
+  }
+
+  /** The obvious action: an item is picked up; a fixed hotspot is looked at (Jan walks over). */
+  act(h: Hotspot): boolean {
+    return this.start(h.kind === 'item' ? 'take' : 'look', h, null);
+  }
+
+  /** Look at a hotspot: from where he stands (`walk` false), or walking over first. */
+  lookAt(h: Hotspot, walk: boolean): boolean {
+    if (walk) return this.start('look', h, null);
+    this.cancelAction();
+    this.face(h);
+    this.remarks.clear();
+    this.sayAside('examine', [h.id]);
+    window.setTimeout(() => { if (!this.action) this.player.jan.faceYaw = undefined; }, 600);
+    return true;
+  }
+
+  /** Use an item on a hotspot: he walks there, reaches, and Ink use_on says what happens. */
+  useOn(h: Hotspot, item: string): boolean {
+    if (!this.inv.has(item)) return false;
+    this.drop();
+    return this.start('use', h, item);
+  }
+
+  /** Use an item on a person: Jan walks up and the conversation is the reaction. */
+  useOnCitizen(c: Citizen, item: string): boolean {
+    if (!this.inv.has(item)) return false;
+    this.drop();
+    this.cancelAction();
+    this.remarks.clear();
+    return this.conv.talkTo(c, item);
+  }
+
+  private start(kind: ActionKind, h: Hotspot, item: string | null): boolean {
+    if (!this.hot.active(h)) return false;
+    this.cancelAction();
+    this.remarks.clear();
+    const jan = this.player.jan;
+    const from = { x: jan.currentX ?? 0, z: jan.currentZ ?? 0 };
+    const stand = standPoint(h, this.sim, from);
+    const d = Math.hypot(from.x - stand.x, from.z - stand.z);
+    const reach = h.def.reach ?? (h.kind === 'item' ? 'ground' : null);
+    const gesture = kind === 'look' ? null : reach === 'table' ? 'reach_table' : 'reach_ground';
+    const a: Action = { kind, h, item, phase: 'walk', t: 0, dest: stand, limit: WALK_GIVEUP + d * WALK_PER_M, gesture, grabbed: false };
+    if (d > 0.35 || this.sim.controlState(jan.id)?.inside) {
+      if (!this.player.walkTo(stand.x, stand.z)) {
+        if (Math.hypot(from.x - h.centre.x, from.z - h.centre.z) > AT_HOTSPOT) { this.onToast?.('ui.reach.none'); return false; }
+        this.sim.stopControlled(jan.id);
+        a.dest = from; // near enough already: reach from here
+      } else {
+        const s = this.sim.controlState(jan.id);
+        a.dest = { x: s?.destX ?? stand.x, z: s?.destZ ?? stand.z };
+      }
+    }
+    this.action = a;
+    return true;
+  }
+
+  /** Stop what he was doing with a hotspot (he was sent elsewhere, a conversation opened). */
+  cancelAction(): void {
+    const a = this.action;
+    if (!a) return;
+    this.action = null;
+    const jan = this.player.jan;
+    if (a.gesture && jan.gesture?.name === a.gesture) jan.gesture = undefined;
+    jan.faceYaw = undefined;
+  }
+
+  private face(h: Hotspot): void {
+    const jan = this.player.jan;
+    jan.faceYaw = Math.atan2(h.centre.x - (jan.currentX ?? 0), h.centre.z - (jan.currentZ ?? 0));
+  }
+
+  private stepAction(dt: number): void {
+    const a = this.action!;
+    const jan = this.player.jan;
+    if (this.conv.active) { this.cancelAction(); return; }
+    if (a.phase === 'walk') {
+      a.t += dt;
+      const s = this.sim.controlState(jan.id);
+      if (!s) { this.cancelAction(); return; }
+      // sent elsewhere (a tap, WASD): the action is off
+      if (s.manual || Math.hypot(s.destX - a.dest.x, s.destZ - a.dest.z) > 0.6) { this.cancelAction(); return; }
+      const jx = jan.currentX ?? 0, jz = jan.currentZ ?? 0;
+      const there = s.phase === 'IDLE' && !s.inside
+        && (Math.hypot(jx - a.dest.x, jz - a.dest.z) < AT_STAND || Math.hypot(jx - a.h.centre.x, jz - a.h.centre.z) < AT_HOTSPOT);
+      if (!there) {
+        if (a.t > a.limit || (s.phase === 'IDLE' && a.t > 0.5 && !s.inside)) {
+          if (s.phase === 'IDLE' && Math.hypot(jx - a.h.centre.x, jz - a.h.centre.z) < AT_HOTSPOT + 0.8) { /* close enough */ } else {
+            this.cancelAction();
+            this.onToast?.('ui.reach.none');
+            return;
+          }
+        } else return;
+      }
+      if (!this.hot.active(a.h)) { this.cancelAction(); return; }
+      a.phase = 'do';
+      a.t = 0;
+      this.face(a.h);
+      if (a.gesture) jan.gesture = { name: a.gesture, t: 0 };
+      if (a.kind === 'look') { this.finish(a); return; }
+      return;
+    }
+    // doing it: the gesture plays (the conversation is not running it), the hand reaches
+    a.t += dt;
+    const dur = a.gesture ? GESTURES[a.gesture]?.dur ?? 1 : 0.4;
+    if (jan.gesture && jan.gesture.name === a.gesture) jan.gesture.t = a.t;
+    this.face(a.h);
+    if (!a.grabbed && a.t >= dur * GRAB_AT) {
+      a.grabbed = true;
+      this.reached(a);
+    }
+    if (a.t >= dur) this.finish(a);
+  }
+
+  /** The hand is there: the item leaves the town and flies to the satchel; or the use happens. */
+  private reached(a: Action): void {
+    if (a.kind === 'take' && a.h.item) {
+      const item = a.h.item;
+      const from = this.hot.screenOf(a.h);
+      this.hot.take(a.h);
+      this.audio.itemSound(/I5|I12|I13|I16/.test(item) ? 'take_metal' : 'take');
+      const icon = this.views.icon(item);
+      this.hud.fly(icon, from, this.satchel.buttonCentre(), () => this.satchel.bump());
+      this.story.give(item);
+    } else if (a.kind === 'use' && a.item) {
+      this.audio.itemSound('use');
+      this.sayAside('use_on', [a.h.id, a.item]);
+    }
+  }
+
+  private finish(a: Action): void {
+    this.action = null;
+    const jan = this.player.jan;
+    if (a.gesture && jan.gesture?.name === a.gesture) jan.gesture = undefined;
+    if (a.kind === 'take' && a.h.item) this.sayAside('pick_up', [a.h.item]);
+    else if (a.kind === 'look') this.sayAside('examine', [a.h.id]);
+    window.setTimeout(() => { if (!this.action) jan.faceYaw = undefined; }, 400);
+  }
+
+  /** Run an items knot in its own flow and say its lines as Jan's remarks. */
+  private sayAside(knot: string, args: string[]): void {
+    this.story.setClock(this.story.dayAt(this.sim.clockHours), this.sim.simTimeHours);
+    const out = this.story.aside(knot, args).map((l) => l.id);
+    this.said.push(...out);
+    this.remarks.say(out);
+  }
+
+  // ---------------------------------------------------------------- per frame
+
+  update(dt: number): void {
+    if (this.action) this.stepAction(dt);
+    if (this.conv.open && this.remarks.busy && !this.satchel.open) this.remarks.clear(); // he talks now
+    // the conversation that asked for something to show has gone: the satchel closes
+    if (this.satchel.open && this.mode === 'show' && !this.conv.pickingToShow) this.closeSatchel(true);
+    if (this.satchel.open) this.views.update(dt);
+    // hover (desktop): outline and label what is under the mouse
+    const touch = touchDevice();
+    let label: string | null = null;
+    let outline: Hotspot | null = this.chosen;
+    if (!touch && this.mouse.on && !this.satchel.open && !this.conv.open) {
+      const h = this.hot.pick(this.mouse.x, this.mouse.y, false);
+      const c = this.held ? this.renderer.hoveredCitizen : null;
+      if (this.held) {
+        const name = this.inv.name(this.held);
+        if (c && (!h || this.nearer(c, h, this.mouse.x, this.mouse.y))) {
+          label = fill(this.inv.verb(this.held) === 'give' ? 'ui.act.give' : 'ui.act.show', { item: name, who: c.name });
+        } else if (h) {
+          label = fill('ui.act.use', { item: name, target: this.hotName(h) });
+          outline = h;
+        }
+      } else if (h && !(this.renderer.hoveredCitizen && this.nearer(this.renderer.hoveredCitizen, h, this.mouse.x, this.mouse.y))) {
+        label = this.hotName(h);
+        outline = h;
+      }
+    }
+    this.hud.setLabel(label, this.mouse.x, this.mouse.y);
+    if (outline && !this.hot.active(outline)) outline = null;
+    this.hot.outline(outline);
+    this.hot.update();
+    if (this.chosen) {
+      if (!this.hot.active(this.chosen) || this.conv.open) this.choose(null);
+      else { const p = this.hot.screenOf(this.chosen); this.hud.placeCard(p.x, p.y); }
+    }
+    // glints over the items lying near Jan
+    const jan = this.player.jan;
+    const pts: { id: string; x: number; y: number }[] = [];
+    if (!this.satchel.open && !this.conv.open) {
+      for (const h of this.hot.list) {
+        if (h.kind !== 'item' || !this.hot.active(h)) continue;
+        if (Math.hypot(h.centre.x - (jan.currentX ?? 0), h.centre.z - (jan.currentZ ?? 0)) > GLINT_RANGE) continue;
+        const p = this.hot.screenOf(h);
+        if (p.x < 0 || p.y < 0 || p.x > window.innerWidth || p.y > window.innerHeight) continue;
+        pts.push({ id: h.id, ...p });
+      }
+    }
+    this.hud.updateGlints(pts, dt);
+    if (pts.length && !this.hinted && !this.conv.active && (this.hintReady?.() ?? true)) {
+      this.hinted = true;
+      this.onToast?.('hint.items');
+    }
+  }
+
+  /** For tests (__lublin.game.items()). */
+  debugState() {
+    const jan = this.player.jan;
+    return {
+      satchel: this.inv.list,
+      open: this.satchel.open,
+      mode: this.satchelMode,
+      selected: this.selected,
+      viewing: this.views.viewingId,
+      icons: this.views.iconCount,
+      held: this.held,
+      cursor: this.hud.cursor,
+      chip: this.hud.chip.style.display !== 'none',
+      label: this.hud.labelText,
+      card: this.hud.cardOpen ? this.chosen?.id ?? null : null,
+      outlined: this.hot.outlinedId,
+      outlineMeshes: this.hot.outlineMeshes,
+      action: this.action ? { kind: this.action.kind, hotspot: this.action.h.id, phase: this.action.phase, t: +this.action.t.toFixed(2) } : null,
+      remark: this.remarks.now,
+      remarks: [...this.remarks.history],
+      said: [...this.said],
+      flights: this.hud.flights,
+      hotspots: this.hot.list.map((h) => ({ id: h.id, active: this.hot.active(h), taken: h.taken })),
+      clues: [...this.story.clues],
+      flags: [...this.story.flags],
+      clockHeld: this.sim.clockHeld,
+      janGesture: jan.gesture?.name ?? null,
+      janFace: jan.faceYaw ?? null,
+    };
+  }
+}

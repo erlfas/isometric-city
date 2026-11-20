@@ -37,7 +37,8 @@ EXTERNAL gesture(name)
 === function gesture(name) ===
 ~ return
 
-// The standing "Show him something..." option (M3 fills it with the satchel).
+// The standing "Show him something..." option with nothing in the satchel (otherwise the
+// satchel opens and items.ink show_aside runs).
 === show_something(who) ===
 jan.show.none.01
 -> DONE

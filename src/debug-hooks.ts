@@ -41,7 +41,11 @@ import { roomCentre } from './engine/interiors';
  *   game: Jan and the gates (GameDebug below): jan(), walkTo(x,z,run?), enter(parcel|model,n),
  *         steer(dx,dz), restInBed(), openWicket(gateId,until?), gateState(), toast(), card(),
  *         tap(sx,sy,run?), screenOf(x,z); conversations: talk(id,now?), choose(n), advance(),
- *         close(), dialogue(), opening(), storyVar(name), availability(id) (scripts/dialogue_check.mjs)
+ *         close(), dialogue(), opening(), storyVar(name), availability(id) (scripts/dialogue_check.mjs);
+ *         items: items(), pickUp(hotspot), lookAt(hotspot,walk?), examine(item), satchel(open?),
+ *         select(item), hold(item), drop(), useOn(target,item?), combine(a,b), showItem(item|null),
+ *         give(item), teleport(x,z), hotspotScreen(id), hotspotStand(id), tileScreen(item),
+ *         satchelButton() (scripts/items_check.mjs)
  *   #opening                        play the new game's opening (E1 at the wagon) even with
  *                                    other parameters; any other hash skips it (M1's start)
  *   audio.debugState(): context state, music, crowd level, audible workshops
@@ -92,6 +96,37 @@ export interface GameDebug {
   storyVar(name: string): unknown;
   /** Null if Jan can talk to this citizen now, else the line id saying why not. */
   availability(id: string): string | null;
+  // ---- items (M3, src/game/items-play.ts; scripts/items_check.mjs)
+  /** The satchel, the item in hand, hotspots, the remark said now and all said, clues, flags,
+   *  the clock hold, the cursor, the label, the outline, Jan's gesture and facing. */
+  items(): ReturnType<import('./game/items-play').ItemPlay['debugState']>;
+  /** The left-click on a hotspot (story/items.json id): walk there and pick it up / look. */
+  pickUp(hotspotId: string): boolean;
+  /** Look at a hotspot: from where he stands, or walking over first. */
+  lookAt(hotspotId: string, walk?: boolean): boolean;
+  /** "Look" at an item in the satchel (Ink examine); returns the first remark's id. */
+  examine(itemId: string): string | null;
+  /** Open (true), close (false) or toggle the satchel; returns its mode or null. */
+  satchel(open?: boolean): string | null;
+  select(itemId: string): string | null;
+  /** Take an item in hand (cursor-as-item). */
+  hold(itemId: string): boolean;
+  /** Put the item in hand back. */
+  drop(): void;
+  /** Use an item (default: the one in hand) on a hotspot id, a citizen id or a story speaker id. */
+  useOn(target: string, itemId?: string): boolean;
+  combine(a: string, b: string): boolean;
+  /** In a conversation's "Show him something...": show this item (null: back). */
+  showItem(itemId: string | null): void;
+  /** Put an item in the satchel (debug). */
+  give(itemId: string): void;
+  /** Put Jan down at a walkable point at once (a long walk skipped). */
+  teleport(x: number, z: number): boolean;
+  hotspotScreen(hotspotId: string): { x: number; y: number } | null;
+  hotspotStand(hotspotId: string): { x: number; z: number } | null;
+  /** A satchel tile's middle on screen (open satchel), the satchel button's. */
+  tileScreen(itemId: string): { x: number; y: number } | null;
+  satchelButton(): { x: number; y: number };
 }
 
 export interface DebugExtras {

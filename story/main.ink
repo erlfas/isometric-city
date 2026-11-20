@@ -18,11 +18,14 @@
 //                           (the default for ambient chatter)
 //
 // Entry points (src/game/story.ts): one knot per story speaker (speakers.json "knot"),
-// `ambient(group, period)` for everyone else, `show_something(who)` for the standing
-// "Show him something..." option (run in its own flow, so the conversation's choices stay).
+// `ambient(group, period)` for everyone else; the standing "Show him something..." option
+// opens the satchel and runs `show_aside(who, group, item)` in its own flow (so the
+// conversation's choices stay), or `show_something(who)` when the satchel is empty; the items'
+// knots (items.ink: pick_up, examine, use_on, show_to, combine).
 
 INCLUDE shared.ink
 INCLUDE watch_day.ink
 INCLUDE ambient.ink
+INCLUDE items.ink
 
 -> DONE

@@ -29,6 +29,13 @@ import { Portraits } from './game/portraits';
 import { DialoguePanel } from './game/ui/dialogue-panel';
 import { Conversation } from './game/conversation';
 import { Opening } from './game/opening';
+import { Inventory, loadItems } from './game/inventory';
+import { Hotspots, placeHotspots, standPoint } from './game/hotspots';
+import { ItemViews } from './game/item-views';
+import { Remarks } from './game/remarks';
+import { ItemPlay } from './game/items-play';
+import { SatchelPanel } from './game/ui/satchel-panel';
+import { ItemHud } from './game/ui/item-hud';
 import type { GameDebug } from './debug-hooks';
 
 async function bootstrap() {
@@ -41,7 +48,8 @@ async function bootstrap() {
   }
   const plan: CityPlan = await response.json();
   // The story (compiled Ink) and every line of text it shows (scripts/build_story.mjs).
-  const [story, lines] = await Promise.all([GameStory.load(), Lines.load()]);
+  // The items and the hotspots in the town (story/items.json, M3).
+  const [story, lines, itemsData] = await Promise.all([GameStory.load(), Lines.load(), loadItems()]);
   // A new game opens at the wagon (E1, src/game/opening.ts). Developer views (any debug hash,
   // debug-hooks.ts) skip it and keep M1's start, so screenshots and perf runs are as before;
   // `#opening` (with other parameters or alone) forces it.
@@ -64,7 +72,9 @@ async function bootstrap() {
   await threeRenderer.loadAllModels();
 
   // Populate city scene with Town Hall, Cloth Hall, Market Stalls, Curtain Walls, 580 Parcels, and Trees
-  threeRenderer.populateCityScene(plan);
+  // (and the story's items and hotspot props, in the same batches: src/game/hotspots.ts).
+  let hotspotPlaced = new Map<string, number[]>();
+  threeRenderer.populateCityScene(plan, (place) => { hotspotPlaced = placeHotspots(itemsData, place); });
 
   if (tickerEl) {
     tickerEl.textContent = 'King Władysław II Jagiełło confirms the royal fair privileges. Over 1,500 burghers and foreign merchants gather at the Market Square.';
@@ -82,12 +92,17 @@ async function bootstrap() {
   // Nor the ironworks bog's pools.
   for (const g of plan.grounds ?? []) if (g.kind === 'pool') river.push(g.points);
   // Quarry benches and ramps are walked on (ground-patches.ts): cliffs block, feet follow them.
-  const nav = new NavGrid(-350, -275, 350, 275, placed, [...buildings.seeds(), { x: -15.5, z: -25.5 }], river,
+  // Items lying about are not walls (and go away when picked up): left out of the grid.
+  const itemPlacements = new Set(itemsData.hotspots.filter((h) => h.kind === 'item').flatMap((h) => hotspotPlaced.get(h.id) ?? []));
+  const navPlaced = placed.filter((_p, i) => !itemPlacements.has(i));
+  const nav = new NavGrid(-350, -275, 350, 275, navPlaced, [...buildings.seeds(), { x: -15.5, z: -25.5 }], river,
     bridgeOpenings(plan.river), new GroundPatches(placed));
   console.log(`[Lublin 1392] Navigation grid ${nav.w}x${nav.h} built in ${nav.buildMs.toFixed(0)} ms (${buildings.all.length} buildings with doors/spots).`);
   // Jan of Sandomierz, the player (src/game/player.ts): a controlled citizen of the sim.
   addJan(plan);
   const sim = new SimulationEngine(plan, spatialGrid, nav, buildings);
+  // Market spots where a hotspot prop now stands (Jan's desk in the town hall's arcade).
+  for (const h of itemsData.hotspots) if (h.withdraw) sim.withdrawMarketSpots(h.at[0], h.at[2], h.withdraw);
   // Day 1 begins at matins, Jan on the Kraków road outside the gate.
   sim.setTime(5);
   const player = new Player(sim, threeRenderer);
@@ -162,6 +177,20 @@ async function bootstrap() {
   // A shut gate: the watch opens the wicket for the scribe (gates.ts; a toast until the
   // night watch's dialogue).
   gates.onToast = say;
+
+  // Items (M3): the satchel, hotspots in the town, the item in hand (src/game/items-play.ts).
+  const inventory = new Inventory(itemsData, story);
+  const hotspots = new Hotspots(itemsData, hotspotPlaced, threeRenderer, story);
+  const itemViews = new ItemViews(threeRenderer.models);
+  const remarks = new Remarks(player.jan, lines, audio, app);
+  const satchel = new SatchelPanel(app, itemViews.canvas);
+  const itemHud = new ItemHud(app);
+  const items = new ItemPlay({ sim, renderer: threeRenderer, audio, player, story, lines, inventory, hotspots,
+    views: itemViews, remarks, conversation, satchel, hud: itemHud });
+  items.onToast = say;
+  items.hintReady = () => opening.phase === 'done' && !toast.text;
+  items.onCard = () => toast.hide();
+  interact.before = (sx, sy, touch) => items.tap(sx, sy, touch);
 
   // The bells ring (the HUD shows which); no chronicle line for each.
   sim.onBellToll = (_bellName: string, hour: number) => audio.tollHour(hour);
@@ -241,11 +270,12 @@ async function bootstrap() {
   function handleSelection(screenX: number, screenY: number, run = false) {
     audio.init();
     if (conversation.tapGuard) return; // the rest of the click (or double-click) on Talk
+    if (items.satchelOpen) { if (items.satchelMode === 'browse') items.closeSatchel(); return; } // a tap beside it closes it
     if (conversation.open) { conversation.advance(); return; } // a tap on the town goes on too
     interact.tap(screenX, screenY, lastPointer !== 'mouse', run || shiftDown);
   }
-  // While talking the camera holds its framing: no pan, zoom or turn.
-  const camFree = () => !conversation.open;
+  // While talking, or with the satchel open, the camera holds its framing: no pan, zoom or turn.
+  const camFree = () => !conversation.open && !items.satchelOpen;
   let lastPointer = 'mouse', shiftDown = false;
   window.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; shiftDown = e.shiftKey; }, { capture: true });
   const handleDoubleTap = (x: number, y: number) => handleSelection(x, y, true);
@@ -279,6 +309,8 @@ async function bootstrap() {
     // Touch: hold a finger on a building to look inside it (like holding C with a mouse).
     onLongPress: (screenX, screenY) => {
       if (!camFree()) return;
+      // a hotspot under the finger: look at it (M3); else peek into the building
+      if (items.longPress(screenX, screenY)) return;
       threeRenderer.peek = interact.buildingAt(screenX, screenY);
       if (threeRenderer.peek && 'vibrate' in navigator) navigator.vibrate?.(20);
     },
@@ -294,8 +326,16 @@ async function bootstrap() {
     if (e.pointerType !== 'mouse') return;
     mouse.x = e.clientX; mouse.y = e.clientY;
     hoverMoved = true; // picked once per frame in animate(), not once per pointer event
+    // over the town (not a panel): hotspots are outlined and named (items-play.ts)
+    const t = e.target as HTMLElement;
+    items.hover(e.clientX, e.clientY, t.tagName === 'CANVAS' || t.id === 'viewport-container');
   });
   let hoverMoved = false;
+  // Right-click: puts the item in hand back, or looks at the hotspot under the mouse.
+  viewportContainer.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (!conversation.open && !items.satchelOpen) items.context(e.clientX, e.clientY);
+  });
 
   // Wheel zoom for mouse
   window.addEventListener('wheel', (e) => {
@@ -342,14 +382,31 @@ async function bootstrap() {
 
   // Keyboard: WASD walks Jan (camera-relative), arrows look around for a moment (the camera
   // goes back to him after a few seconds or when he moves), Q/E rotate, Space pauses, hold C
-  // to look into the building under the mouse, Esc closes the card.
+  // to look into the building under the mouse, I / Tab open the satchel, Esc puts the item in
+  // hand back or closes the card.
   const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD']);
   window.addEventListener('keydown', (e) => {
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+    const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
+    // The satchel open: Esc, I or Tab close it (in a conversation's show: back to the choices);
+    // nothing else acts meanwhile.
+    if (items.satchelOpen) {
+      if (plain && (e.key === 'Escape' || e.key === 'Tab' || e.key === 'i' || e.key === 'I')) {
+        e.preventDefault();
+        if (items.satchelMode === 'show') items.pickToShow(null); else items.closeSatchel();
+      }
+      return;
+    }
     // A conversation takes Space / Enter, 1-9, the arrows and Esc; nothing else in the game
     // acts meanwhile (browser keys pass: only the keys used are prevented).
     if (conversation.key(e)) { e.preventDefault(); return; }
     if (conversation.open) return;
+    if (plain && (e.key === 'Tab' || e.key === 'i' || e.key === 'I') && !e.repeat) {
+      e.preventDefault();
+      items.openSatchel('browse');
+      return;
+    }
+    if (e.key === 'Escape' && items.escape()) return;
     const panStep = window.innerHeight * 0.15; // screen pixels
     if (MOVE_KEYS.has(e.code)) { player.key(e.code, true); return; }
     if (e.key === 'ArrowUp') threeRenderer.panBy(0, -panStep);
@@ -408,6 +465,8 @@ async function bootstrap() {
     // The opening (E1) and the conversation's staging: facing, loops, the framing camera.
     opening.update(dt);
     conversation.update(dt);
+    // Items: walking to a hotspot, picking up, the satchel's view, hover outline and label.
+    items.update(dt);
 
     // 2. Update Three.js camera & lighting
     threeRenderer.updateCamera(dt);
@@ -478,6 +537,7 @@ async function bootstrap() {
     renderOverlayUI(overlayCtx, threeRenderer);
     card.update(threeRenderer);
     toast.update(threeRenderer, dt);
+    remarks.update(threeRenderer, dt);
 
     // 5. Update HUD
     ui.updateHUD();
@@ -584,6 +644,39 @@ async function bootstrap() {
         const c = sim.citizens.find((x) => x.id === id);
         return c ? conversation.availability(c) : 'talk.unreachable';
       },
+      // Items (M3, scripts/items_check.mjs)
+      items: () => items.debugState(),
+      pickUp: (id) => { const h = hotspots.byId.get(id); return h ? items.act(h) : false; },
+      lookAt: (id, walk = false) => { const h = hotspots.byId.get(id); return h ? items.lookAt(h, walk) : false; },
+      examine: (id) => { items.look(id); return items.debugState().remark; },
+      satchel: (open) => {
+        if (open === undefined) items.toggleSatchel();
+        else if (open) items.openSatchel('browse'); else items.closeSatchel();
+        return items.satchelMode;
+      },
+      select: (id) => { items.select(id); return items.selectedId; },
+      hold: (id) => items.hold(id),
+      drop: () => items.drop(),
+      useOn: (target, item) => {
+        const it = item ?? items.held;
+        if (!it) return false;
+        const h = hotspots.byId.get(target);
+        if (h) return items.useOn(h, it);
+        const cid = [...story.cast].find(([, s]) => s === target)?.[0] ?? target;
+        const c = sim.citizens.find((x) => x.id === cid);
+        return c ? items.useOnCitizen(c, it) : false;
+      },
+      combine: (a, b) => items.combine(a, b),
+      showItem: (id) => items.pickToShow(id),
+      give: (id) => story.give(id),
+      teleport: (x, z) => { const ok = sim.placeControlled(player.jan.id, x, z); threeRenderer.recentre(); return ok; },
+      hotspotScreen: (id) => { const h = hotspots.byId.get(id); return h ? hotspots.screenOf(h) : null; },
+      hotspotStand: (id) => {
+        const h = hotspots.byId.get(id);
+        return h ? standPoint(h, sim, { x: player.x, z: player.z }) : null;
+      },
+      tileScreen: (id) => satchel.tileCentre(id),
+      satchelButton: () => satchel.buttonCentre(),
     };
     installDebugHooks(threeRenderer, sim, audio, { inspect: (c) => ui.inspectCitizen(c), game });
     installBirdDebug(birds, threeRenderer.camera, (x, z, zoom) => threeRenderer.snapTo(x, z, zoom));

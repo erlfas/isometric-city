@@ -1,5 +1,6 @@
 // Compile the story (story/main.ink and the files it INCLUDEs) to public/story/main.json with
-// inkjs's compiler, and copy story/lines.en.json and story/speakers.json next to it. Runs
+// inkjs's compiler, and copy story/lines.en.json, story/speakers.json and story/items.json (the
+// items, their text ids and the hotspots in the town) next to it. Runs
 // before `npm run dev` and `npm run build` (package.json); public/story/ is a build output
 // (git-ignored).
 //
@@ -21,7 +22,7 @@ const fileHandler = (root) => ({
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const STORY_DIR = path.join(ROOT, 'story');
 const OUT_DIR = path.join(ROOT, 'public', 'story');
-const COPIED = ['lines.en.json', 'speakers.json'];
+const COPIED = ['lines.en.json', 'speakers.json', 'items.json'];
 
 /** Compile story/main.ink; returns { json (string), errors, warnings }. */
 export function compileStory() {
