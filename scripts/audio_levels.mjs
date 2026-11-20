@@ -2,16 +2,17 @@
 // The only way to check the mix without ears: compare buses against each other and the music.
 //
 // usage: node scripts/audio_levels.mjs [scene ...] [--url http://localhost:5173/]
-//   scenes: market forge cooper saw loom mill quarry ironworks clamp water river bells herald night rooks doors (default: all)
+//   scenes: market forge cooper saw loom mill quarry ironworks clamp water river bells herald night rooks doors gate dialogue (default: all)
 // Needs `npm run dev`. Bus names and debugState(): src/engine/audio.ts.
 // Rough targets: music -23..-27 dB, a workshop you are zoomed onto -30..-40, crowd at the
-// market about -40, bells above the ducked music.
+// market about -40, bells above the ducked music. A conversation (dialogue): townBus 6 dB under
+// the town's own buses (sfx + ambience + reverb, compare "gate"), music unchanged, page turns on uiBus.
 import { chromium } from 'playwright-core';
 
 const args = process.argv.slice(2);
 const ui = args.indexOf('--url');
 const url = ui >= 0 ? args.splice(ui, 2)[1] : 'http://localhost:5173/';
-const BUSES = ['musicBus', 'sfx', 'ambience', 'crowdBus', 'reverbSend'];
+const BUSES = ['musicBus', 'sfx', 'ambience', 'crowdBus', 'reverbSend', 'townBus', 'uiBus'];
 
 // [setup run in the page, seconds to measure]; `emitter(kind)` snaps to the first emitter of a kind
 const SCENES = {
@@ -41,6 +42,10 @@ const SCENES = {
   hooves: ['__lublin.sim.setTime(5.75); __lublin.snapTo(-236, 124, 18)', 16],
   // a door opening and shutting every 0.6 s at the view centre, zoomed in close
   doors: ['__lublin.sim.togglePause(); const d = __lublin.sim.buildings.byModel.get("house_baker")[0].doors[0]; __lublin.snapTo(d.x, d.z, 12); let k = 0; const iv = setInterval(() => { __lublin.audio.door(d.x, d.z, k++ % 2 === 0); if (k > 8) clearInterval(iv); }, 600)', 5],
+  // the Kraków Gate at 10:00, then the same with a conversation open (src/game/conversation.ts):
+  // the town bus ducks 6 dB, the music does not, a page turns on the ui bus per line
+  gate: ['__lublin.game.close(); __lublin.sim.setTime(10); __lublin.snapTo(-170, -80, 12)', 6],
+  dialogue: ['__lublin.sim.setTime(10); __lublin.snapTo(-170, -80, 12); const c = __lublin.sim.citizens.filter((c) => !c.hidden && !c.controlled && !__lublin.sim.isCarried(__lublin.sim.indexOf(c.id))).sort((a, b) => Math.hypot(a.currentX + 170, a.currentZ + 80) - Math.hypot(b.currentX + 170, b.currentZ + 80))[0]; __lublin.game.talk(c.id, true); const iv = setInterval(() => { if (__lublin.game.dialogue().state !== "open") return clearInterval(iv); const d = __lublin.game.dialogue(); if (d.choices.length) __lublin.game.choose(1); }, 1500)', 6],
 };
 const chosen = args.length ? args : Object.keys(SCENES);
 
@@ -93,7 +98,7 @@ for (const name of chosen) {
   await page.evaluate(() => window.__levels.reset());
   await page.waitForTimeout(seconds * 1000);
   const r = await page.evaluate(() => ({ levels: window.__levels.read(), state: window.__lublin.audio.debugState() }));
-  console.log(`\n== ${name}  (crowd ${r.state.crowd}, audible workshops: ${r.state.activeEmitters.join(' ') || '-'})`);
+  console.log(`\n== ${name}  (crowd ${r.state.crowd}, audible workshops: ${r.state.activeEmitters.join(' ') || '-'}, dialogue ${r.state.dialogue}, town gain ${r.state.townGain})`);
   for (const [bus, v] of Object.entries(r.levels)) console.log(`  ${bus.padEnd(11)} ${v}`);
 }
 await browser.close();

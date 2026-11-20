@@ -3,7 +3,7 @@
 This turns the city simulation into a story game. The player is **Jan of Sandomierz**, a scribe newly arrived in Lublin in 1392. He solves the death of his predecessor by walking the living town, talking to its people and collecting evidence.
 
 - Story content: [`docs/story/case_drowned_scribe.md`](story/case_drowned_scribe.md) (the case document; accepted 2026-11-15).
-- Status: **M1 in progress** (2026-11-20). Updated 2026-11-20 for the stable, the wagon and riding.
+- Status: **M2 built** on branch `rpg-m2` (2026-11-20), awaiting review. Updated 2026-11-20 for the stable, the wagon and riding.
 
 ---
 
@@ -139,6 +139,13 @@ Each milestone ends playable and checked with `shoot.mjs`/`probe.mjs`, `npm run 
 - Ambient-citizen generic replies.
 - Content: E1, the wagon arrival and the day watchman's questioning, written in Ink as the test case.
 - **Checks:** a screenshot of the panel mid-conversation; the story lint (§4) runs.
+- **As built (2026-11-20):**
+  - The opening fades in with Jan standing beside the halted wagon at 10:00 (`src/game/opening.ts`). He is not carried as a passenger: the wagon's riders belong to `wagon.ts`, and its position is a function of the clock, so `setTime(10)` puts it at its stand (8:30 departure + 90 min). The warden is the day guard posted at `gate_krakow`, cast as `watch_day` ("Mszczuj").
+  - Debug hashes skip the opening and keep M1's start (perf and `jan_check` unchanged); `#opening` forces it.
+  - Lines advance on their own after their voice or reading time; a click, tap or Space goes on sooner.
+  - The clock holds (`sim.clockHeld`) but citizens keep moving: a full pause froze the town mid-stride.
+  - Zoom 10 kept: the full figures read well (screenshots in the M2 report).
+  - Sędziwój's night wicket stays an automatic toast (now a line id).
 
 ### M3 — Items
 - Hotspots (items plus inspectable fixed objects), hover outline and label, pick-up animations and the fly-to-satchel effect.
