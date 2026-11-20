@@ -6271,8 +6271,10 @@ def build_items(mats):
         mats["hide_raw"],           # 17 water-stained paper
         mats["tannin_water"],       # 18 stain, ink
         mats["pottery_terracotta"], # 19
+        mats["birch_bark"],         # 20 bright silver (coins)
+        mats["dung"],               # 21 dark worn leather
     ]
-    PAPER, WAX, DARK, PLANK, IRON, STEEL, GOLD, LEATHER, CORD, HORN, GLASS, BREAD, SCARLET, LEAD, BEAD, CANDLE, SOOT, STAINED, INK, CLAY = range(20)
+    PAPER, WAX, DARK, PLANK, IRON, STEEL, GOLD, LEATHER, CORD, HORN, GLASS, BREAD, SCARLET, LEAD, BEAD, CANDLE, SOOT, STAINED, INK, CLAY, SILVER, OLDLEATHER = range(22)
     V = Vector
 
     def ring(bm, c, r, tube, axis=(0, 0, 1), segs=12, mat=IRON):
@@ -6300,7 +6302,7 @@ def build_items(mats):
         add_timber_beam(bm, p + d * (length - 0.004), p + d * (length - 0.004) + s * 0.016, width=0.008, depth=0.006, mat_idx=mat)
 
     def coin(bm, x, y, z, r, mat, tilt=0.0):
-        _ws_cyl(bm, (x, y, z), (x + tilt * 0.3, y, z + 0.0025), r, segs=10, mat=mat)
+        _ws_cyl(bm, (x, y, z), (x + tilt * 0.3, y, z + 0.0028), r, segs=12, mat=mat)
 
     # ---- the items (I1-I18) ----
     def i1(bm):  # letter of appointment: folded parchment, the wojt's seal on a ribbon
@@ -6395,13 +6397,16 @@ def build_items(mats):
         add_box(bm, 0.0, 0.0, 0.0028, 0.003, 0.012, 0.0008, mat_idx=GOLD)
         add_box(bm, 0.0, 0.002, 0.0028, 0.009, 0.003, 0.0008, mat_idx=GOLD)
 
-    def i13(bm):  # a few groschen, knotted in a scrap of linen that came undone
-        add_box(bm, 0.0, 0.0, 0.002, 0.11, 0.09, 0.004, mat_idx=PAPER)
-        for k in range(3):
-            coin(bm, -0.01, 0.0, 0.004 + k * 0.0026, 0.014, STEEL)
-        coin(bm, 0.03, 0.022, 0.004, 0.014, STEEL)
-        coin(bm, 0.07, -0.02, 0.0, 0.014, STEEL)                                   # one rolled off
-        add_beehive_dome(bm, -0.045, 0.03, 0.004, 0.018, 0.015, segs_u=6, segs_v=2, mat_idx=PAPER)  # the knot
+    def i13(bm):  # a few groschen spilled from a leather purse-scrap whose knot came undone
+        # Bright silver (the birch's pale untextured material: the town's IronSteel is a dark
+        # metal at this size) on a small dark scrap, so they read as coins from the camera.
+        add_box(bm, -0.012, 0.004, 0.0015, 0.07, 0.055, 0.003, mat_idx=OLDLEATHER)
+        add_beehive_dome(bm, -0.042, 0.026, 0.003, 0.014, 0.012, segs_u=6, segs_v=2, mat_idx=OLDLEATHER)  # the knot
+        for k in range(3):                                                         # a little stack
+            coin(bm, -0.012, 0.0, 0.003 + k * 0.003, 0.0145, SILVER)
+        coin(bm, 0.026, 0.024, 0.0, 0.0145, SILVER)
+        coin(bm, 0.05, -0.012, 0.0, 0.0145, SILVER)
+        coin(bm, 0.082, 0.012, 0.0, 0.0145, SILVER)                                # one rolled off
 
     def i14(bm):  # candle in a clay dish
         _ws_lathe(bm, 0, 0, 0.0, [(0.035, 0.0), (0.05, 0.012), (0.052, 0.02)], 10, CLAY)
