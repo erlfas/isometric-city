@@ -40,6 +40,9 @@ export interface CutTarget {
   cutY: number;
   /** ...to this much (0 none, 1 gone). */
   fade: number;
+  /** What is below cutY fades this much (default 0: solid); standing under a building in
+   *  the way, its ground storey ghosts and the rest is gone. */
+  below?: number;
   /** Warm light inside, if any. */
   fill?: THREE.Vector3;
   /** Draw the furniture too (the building being looked into, not one merely in the way). */
@@ -50,7 +53,7 @@ export interface CutTarget {
 }
 
 interface Uniforms {
-  uCutY: { value: number }; uFade: { value: number }; uFill: { value: THREE.Vector3 }; uFillI: { value: number };
+  uCutY: { value: number }; uFade: { value: number }; uFadeBelow: { value: number }; uFill: { value: THREE.Vector3 }; uFillI: { value: number };
   /** Screen rectangle (drawing-buffer px, GL origin bottom-left: x0, y0, x1, y1), shared by all views. */
   uRect: { value: THREE.Vector4 };
   /** 1: this view fades only inside uRect. */
@@ -64,6 +67,8 @@ interface View {
   u: Uniforms;
   fade: number;
   target: number;
+  /** below / fade of its target (uFadeBelow follows uFade). */
+  belowK: number;
   fillI: number;
   fillTarget: number;
   furnished: boolean;
@@ -83,6 +88,7 @@ vCutN = normalize(mat3(modelMatrix) * normal);
 const FRAG_HEAD = /* glsl */ `
 uniform float uCutY;
 uniform float uFade;
+uniform float uFadeBelow;
 uniform vec3 uFill;
 uniform float uFillI;
 uniform vec4 uRect;
@@ -98,12 +104,12 @@ float cutBayer(vec2 p) {
 /** Soft edge (drawing-buffer px) round the setRect rectangle. */
 const RECT_SOFT = 48;
 const FRAG_CLIP = /* glsl */ `
-float cutF = uFade;
+float cutF = vCutW.y > uCutY ? uFade : uFadeBelow;
 if (uRectOn > 0.5) {
   vec2 cutO = max(uRect.xy - gl_FragCoord.xy, gl_FragCoord.xy - uRect.zw);
   cutF *= 1.0 - smoothstep(0.0, ${RECT_SOFT.toFixed(1)}, max(cutO.x, cutO.y));
 }
-if (vCutW.y > uCutY && cutBayer(gl_FragCoord.xy) < cutF) discard;
+if (cutBayer(gl_FragCoord.xy) < cutF) discard;
 bool cutFloor = false;
 `;
 const FRAG_COLOR = (wall: THREE.Color, floor: THREE.Color) => /* glsl */ `
@@ -154,7 +160,7 @@ export class Cutaway {
   prewarm(renderer: THREE.WebGLRenderer, camera: THREE.Camera, extra: readonly PlacedPart[] = []): Promise<void> {
     const tmp = new THREE.Scene();
     const seen = new Set<THREE.Material>();
-    const u: Uniforms = { uCutY: { value: OFF }, uFade: { value: 0 }, uFill: { value: new THREE.Vector3() }, uFillI: { value: 0 },
+    const u: Uniforms = { uCutY: { value: OFF }, uFade: { value: 0 }, uFadeBelow: { value: 0 }, uFill: { value: new THREE.Vector3() }, uFillI: { value: 0 },
       uRect: this.rect, uRectOn: { value: 0 } };
     const lists: (readonly PlacedPart[])[] = [extra];
     for (let i = 0; i < this.statics.placements.length; i++) lists.push(this.statics.partsOfPlacement(i));
@@ -195,6 +201,7 @@ export class Cutaway {
    */
   set(targets: Map<number, CutTarget>): void {
     for (const [i, t] of targets) {
+      if (this.statics.isHidden(i)) continue; // the story hid it (an item taken): nothing to cut
       let v = this.views.get(i);
       if (!v) this.views.set(i, (v = this.make(i)));
       if (t.furnish && !v.furnished && this.furniture) {
@@ -202,6 +209,7 @@ export class Cutaway {
         this.add(v, this.furniture(i));
       }
       v.target = t.fade;
+      v.belowK = t.below && t.fade > 0 ? t.below / t.fade : 0;
       v.u.uCutY.value = t.cutY;
       v.u.uRectOn.value = t.rect ? 1 : 0;
       if (t.fill) { v.u.uFill.value.copy(t.fill); v.fillTarget = 1; } else v.fillTarget = 0;
@@ -215,22 +223,24 @@ export class Cutaway {
       v.fade += Math.max(-step, Math.min(step, v.target - v.fade));
       v.fillI += Math.max(-step, Math.min(step, v.fillTarget - v.fillI));
       v.u.uFade.value = v.fade;
+      v.u.uFadeBelow.value = v.fade * v.belowK;
       v.u.uFillI.value = v.fillI * 0.9;
-      if (v.fade <= 0 && v.target <= 0 && v.fillI <= 0) this.drop(i, v);
+      // hidden by the story meanwhile (taken while ghosted): gone at once
+      if (this.statics.isHidden(i) || (v.fade <= 0 && v.target <= 0 && v.fillI <= 0)) this.drop(i, v);
     }
   }
 
   private make(i: number): View {
     const u = {
-      uCutY: { value: OFF }, uFade: { value: 0 }, uFill: { value: new THREE.Vector3(0, OFF, 0) }, uFillI: { value: 0 },
+      uCutY: { value: OFF }, uFade: { value: 0 }, uFadeBelow: { value: 0 }, uFill: { value: new THREE.Vector3(0, OFF, 0) }, uFillI: { value: 0 },
       uRect: this.rect, uRectOn: { value: 0 },
     };
     const group = new THREE.Group();
     group.matrixAutoUpdate = false;
-    const v: View = { group, materials: [], made: new Map(), u, fade: 0, target: 0, fillI: 0, fillTarget: 0, furnished: false };
+    const v: View = { group, materials: [], made: new Map(), u, fade: 0, target: 0, belowK: 0, fillI: 0, fillTarget: 0, furnished: false };
     this.add(v, this.statics.partsOfPlacement(i));
     this.scene.add(group);
-    this.statics.setPlacementVisible(i, false);
+    this.statics.setPlacementCut(i, true);
     return v;
   }
 
@@ -256,7 +266,7 @@ export class Cutaway {
   private drop(i: number, v: View): void {
     this.scene.remove(v.group);
     for (const m of v.materials) m.dispose();
-    this.statics.setPlacementVisible(i, true);
+    this.statics.setPlacementCut(i, false);
     this.views.delete(i);
   }
 

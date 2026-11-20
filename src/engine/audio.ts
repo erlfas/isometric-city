@@ -312,6 +312,7 @@ export class Soundscape {
       ctx.createMediaElementSource(el).connect(this.uiBus);
     }
     el.pause();
+    this.voiceSerial++;
     el.onplaying = () => on.playing?.();
     el.onended = () => on.ended?.();
     el.onerror = () => on.failed?.();
@@ -320,6 +321,9 @@ export class Soundscape {
     return true;
   }
 
+  /** Counts playVoice calls: the caller keeps it to stop only its own line (stopVoice(serial)). */
+  public voiceSerial = 0;
+
   /** Fetch a line's voice ahead of time (the next line), so it starts without a gap. */
   public preloadVoice(url: string): void {
     if (!this.ctx) return;
@@ -327,9 +331,10 @@ export class Soundscape {
     if (!this.voicePre.src.endsWith(url)) this.voicePre.src = url;
   }
 
-  public stopVoice(): void {
+  /** Stop the voice playing; with `serial`, only if it is still that playVoice's line. */
+  public stopVoice(serial?: number): void {
     const el = this.voiceEl;
-    if (!el) return;
+    if (!el || (serial !== undefined && serial !== this.voiceSerial)) return;
     el.onplaying = el.onended = el.onerror = null;
     el.pause();
   }

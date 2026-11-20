@@ -113,6 +113,10 @@ const PAN_HOLD = 3;
 const OCCLUDER_FADE = 0.85;
 /** A town gate within this many metres of the focus citizen is never ghosted. */
 const GATE_SOLID = 30;
+/** Standing under a building (an arcade): what is more than this above his feet is cut away (m). */
+const UNDER_CUT = 2.4;
+/** ...and so is it when he stands this close to its edge (m): in front of an arcade. */
+const UNDER_NEAR = 1.2;
 /** Lit window glass at night (linear emissive, times nightFactor). */
 const WINDOW_GLOW = new THREE.Color(1.0, 0.55, 0.22).multiplyScalar(1.3);
 const FIRE_GLOW = new THREE.Color(1.0, 0.42, 0.1).multiplyScalar(1.6);
@@ -164,6 +168,11 @@ export class ThreeIsometricRenderer {
   private cutTargets = new Map<number, CutTarget>();
   private cutRay = new THREE.Ray();
   private cutHit = new THREE.Vector3();
+  /** under(): the last answer per placement, for the point it was asked at (rounded). */
+  private underCache = new Map<number, { key: number; under: boolean }>();
+  private underCaster = new THREE.Raycaster();
+  private underMesh = new THREE.Mesh(undefined, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  private underHits: THREE.Intersection[] = [];
   /** Building looked into by hand (tap, debug hash `cutaway=`); cut away like a followed citizen's. */
   public peek: Building | null = null;
   /** Storey of the peeked building to look at (0 = ground floor). */
@@ -1176,13 +1185,19 @@ export class ThreeIsometricRenderer {
       this.cutRay.direction.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
       const bounds = this.statics.bounds, pl = this.statics.placements;
       const fx = o.x, fz = o.z;
+      const footY = o.y - 1.1;
       for (let i = 0; i < bounds.length; i++) {
-        if (t.has(i)) continue;
+        if (t.has(i) || this.statics.isHidden(i)) continue;
         // A town gate the focus is at stays solid: a shut gate must read as shut.
         if (c && c === this.focusCitizen && pl[i].name.startsWith('gate_')
           && Math.hypot(pl[i].x - fx, pl[i].z - fz) < GATE_SOLID) continue;
         const hit = this.cutRay.intersectBox(bounds[i], this.cutHit);
-        if (hit && hit.distanceTo(this.cutRay.origin) < 60) t.set(i, { cutY: -1e4, fade: OCCLUDER_FADE });
+        if (!hit || hit.distanceTo(this.cutRay.origin) >= 60) continue;
+        // Under it or at its edge (an arcade, a jetty): what is above his head goes and only
+        // its ground storey is ghosted, not the whole building up to the roof (the town
+        // hall's tower filled the screen with dither round the scribe's desk).
+        if (!room && this.under(i, fx, footY, fz)) t.set(i, { cutY: footY + UNDER_CUT, fade: 1, below: OCCLUDER_FADE });
+        else t.set(i, { cutY: -1e4, fade: OCCLUDER_FADE });
       }
     }
     this.cutaway.set(t);
@@ -1208,7 +1223,7 @@ export class ThreeIsometricRenderer {
         for (const s of [-1, 0, 1]) {
           ray.origin.set(px + sx * s, py + h, pz + sz * s);
           for (let i = 0; i < bounds.length; i++) {
-            if (t.has(i)) continue;
+            if (t.has(i) || this.statics.isHidden(i)) continue;
             const hit = ray.intersectBox(bounds[i], this.cutHit);
             if (hit && hit.distanceTo(ray.origin) < 80) t.set(i, { cutY: -1e4, fade: OCCLUDER_FADE, rect: true });
           }
@@ -1228,6 +1243,41 @@ export class ThreeIsometricRenderer {
   /** The two people talking (the story game's conversation): what stands between them and
    *  the camera is ghosted, gates included (ghostForPair). Null = none. */
   public talkPair: Citizen[] | null = null;
+
+  /**
+   * Is (x, y, z) under the i-th placement or at its edge: some of it straight above that point
+   * or UNDER_NEAR m beside it (UNDER_CUT - 0.6 .. 40 m up; an arcade, a jetty, a gate
+   * passage)? Rays up through its parts, asked again only when the point has moved 0.25 m
+   * (cached per placement).
+   */
+  private under(i: number, x: number, y: number, z: number): boolean {
+    const b = this.statics.bounds[i], r = UNDER_NEAR;
+    if (x < b.min.x - r || x > b.max.x + r || z < b.min.z - r || z > b.max.z + r
+      || b.max.y < y + UNDER_CUT || b.min.y > y + 1) return false;
+    const key = (Math.round(x * 4) * 73856093) ^ (Math.round(z * 4) * 19349663) ^ Math.round(y * 4);
+    const hit = this.underCache.get(i);
+    if (hit && hit.key === key) return hit.under;
+    const rc = this.underCaster, m = this.underMesh;
+    rc.ray.direction.set(0, 1, 0);
+    rc.far = 40;
+    let under = false;
+    m.matrixAutoUpdate = false;
+    const parts = this.statics.partsOfPlacement(i);
+    for (let k = 0; k < 5 && !under; k++) {
+      const ox = k === 1 ? r : k === 2 ? -r : 0, oz = k === 3 ? r : k === 4 ? -r : 0;
+      rc.ray.origin.set(x + ox, y + UNDER_CUT - 0.6, z + oz);
+      for (const p of parts) {
+        m.geometry = p.geometry;
+        m.matrixWorld.copy(p.matrix);
+        this.underHits.length = 0;
+        m.raycast(rc, this.underHits);
+        if (this.underHits.length) { under = true; break; }
+      }
+    }
+    if (this.underCache.size > 64) this.underCache.clear();
+    this.underCache.set(i, { key, under });
+    return under;
+  }
 
   /** Placement dithered to a ghost now (between the camera and the focus). */
   public isGhost(index: number): boolean {
@@ -1646,8 +1696,12 @@ totalEmissiveRadiance += vec3(${g.r.toFixed(3)}, ${g.g.toFixed(3)}, ${g.b.toFixe
 
   /** Show or hide one placement (the batches and its shadow caster). */
   public setPlacementVisible(i: number, visible: boolean): void {
-    this.statics.setPlacementVisible(i, visible);
-    this.shadowDirty = true;
+    if (this.statics.setPlacementVisible(i, visible)) this.shadowDirty = true;
+  }
+
+  /** Checks: one placement hidden by the story, handed to the cutaway, drawn in the batches. */
+  public placementState(i: number): { hidden: boolean; cut: boolean; drawn: boolean } {
+    return this.statics.placementState(i);
   }
 
   /** World bounds of one placement. */
@@ -1731,12 +1785,17 @@ totalEmissiveRadiance += vec3(${g.r.toFixed(3)}, ${g.g.toFixed(3)}, ${g.b.toFixe
    * Project 3D world position to 2D canvas screen coordinate
    */
   public worldToScreen(wx: number, wy: number, wz: number): { x: number; y: number } {
-    const v = new THREE.Vector3(wx, wy, wz);
-    v.project(this.camera);
-    const x = (v.x * 0.5 + 0.5) * this.canvas.clientWidth;
-    const y = (-(v.y * 0.5) + 0.5) * this.canvas.clientHeight;
-    return { x, y };
+    return this.worldToScreenTo(wx, wy, wz, { x: 0, y: 0 });
   }
+
+  /** worldToScreen into `out` (per-frame callers: no allocation). */
+  public worldToScreenTo<T extends { x: number; y: number }>(wx: number, wy: number, wz: number, out: T): T {
+    const v = this.projV.set(wx, wy, wz).project(this.camera);
+    out.x = (v.x * 0.5 + 0.5) * this.canvas.clientWidth;
+    out.y = (-(v.y * 0.5) + 0.5) * this.canvas.clientHeight;
+    return out;
+  }
+  private projV = new THREE.Vector3();
 
   /**
    * Unproject 2D screen coordinate to 3D world position on the ground plane (y = 0)

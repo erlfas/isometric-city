@@ -11,8 +11,9 @@ import * as THREE from 'three';
  * per model would leave most batches at a single instance; batching across models is what
  * cuts draw calls.
  *
- * Placements are fixed once build() has run, but each can be hidden (setPlacementVisible)
- * and its parts drawn separately instead (partsOfPlacement): the cutaway does that.
+ * Placements are fixed once build() has run, but each can be hidden (setPlacementVisible, the
+ * story's items) or handed to the cutaway, which draws its parts separately instead
+ * (setPlacementCut, partsOfPlacement); the two are kept apart.
  */
 
 /** Material to draw a template mesh with, and a colour multiplier for this placement. */
@@ -146,10 +147,37 @@ export class StaticBatches {
     return this.byPlacement[i] ?? [];
   }
 
-  /** Show or hide the i-th placement in the batches (colour and shadow pass). */
-  setPlacementVisible(i: number, visible: boolean): void {
-    for (const p of this.byPlacement[i] ?? []) if (p.mesh) p.mesh.setVisibleAt(p.id!, visible);
+  /** Show or hide the i-th placement for good (the story: an item taken, a chest opened). A
+   *  hidden placement is neither drawn nor cut away nor ghosted (see setPlacementCut). True
+   *  if that changed it. */
+  setPlacementVisible(i: number, visible: boolean): boolean {
+    if (visible === !this.hidden.has(i)) return false;
     if (visible) this.hidden.delete(i); else this.hidden.add(i);
+    this.applyVisible(i);
+    return true;
+  }
+
+  /** The cutaway draws the i-th placement itself (true) or gives it back to the batches.
+   *  Kept apart from setPlacementVisible: giving back a cut placement must not bring back
+   *  one the story hid, nor a story change show one the cutaway is drawing. */
+  setPlacementCut(i: number, cut: boolean): void {
+    if (cut === this.cut.has(i)) return;
+    if (cut) this.cut.add(i); else this.cut.delete(i);
+    this.applyVisible(i);
+  }
+
+  /** Hidden by setPlacementVisible (occluder tests and the cutaway skip it). */
+  isHidden(i: number): boolean { return this.hidden.has(i); }
+
+  /** Checks: hidden by the story, handed to the cutaway, drawn in the batches now. */
+  placementState(i: number): { hidden: boolean; cut: boolean; drawn: boolean } {
+    const p = this.byPlacement[i]?.find((q) => q.mesh);
+    return { hidden: this.hidden.has(i), cut: this.cut.has(i), drawn: !!p && p.mesh!.getVisibleAt(p.id!) };
+  }
+
+  private applyVisible(i: number): void {
+    const on = !this.hidden.has(i) && !this.cut.has(i);
+    for (const p of this.byPlacement[i] ?? []) if (p.mesh) p.mesh.setVisibleAt(p.id!, on);
     this.castersDirty = true;
   }
 
@@ -160,6 +188,7 @@ export class StaticBatches {
   // SHADOW_LAYER, which only the sun's shadow camera sees; the batches cast nothing.
   private casters: { mesh: THREE.InstancedMesh; placements: number[] }[] = [];
   private hidden = new Set<number>();
+  private cut = new Set<number>();
   private castersDirty = true;
   private casterCam: THREE.Camera | null = null;
   private frustum = new THREE.Frustum();
@@ -175,7 +204,7 @@ export class StaticBatches {
     for (const c of this.casters) {
       let n = 0;
       for (const i of c.placements) {
-        if (this.hidden.has(i) || (cam && !this.frustum.intersectsBox(this.bounds[i]))) continue;
+        if (this.hidden.has(i) || this.cut.has(i) || (cam && !this.frustum.intersectsBox(this.bounds[i]))) continue;
         c.mesh.setMatrixAt(n++, this.placed[i].matrix);
       }
       c.mesh.count = n;
