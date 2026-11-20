@@ -95,11 +95,11 @@ FIRST_NAMES_MALE = [
 
 FIRST_NAMES_FEMALE = [
     "Jadwiga", "Anna", "Katarzyna", "Małgorzata", "Dorota", "Barbara", "Elżbieta", "Agnieszka",
-    "Zofia", "Helena", "Świętochna", "Polska", "Bogumiła", "Ofka", "Beata", "Wichna"
+    "Zofia", "Helena", "Świętochna", "Dobrochna", "Bogumiła", "Ofka", "Beata", "Wichna"
 ]
 
 SURNAMES_OR_EPITHETS = [
-    "z Lublina", "Kowal", "Sukiennik", "Szmatruz", "Złotnik", "Kołodziej", "Piwowar", "Garbacz",
+    "z Lublina", "Kowal", "Sukiennik", "Szmatruz", "Rymarz", "Kołodziej", "Piwowar", "Garbacz",
     "Bednarz", "Szewc", "Mularz", "Krawiec", "Cieśla", "Rzeźnik", "Miecznik", "Kozioł",
     "Włodarz", "Wójtowicz", "Białobłocki", "Czapla", "Grodzki", "z Chodla", "Kmieć", "Kramarz",
     "von Thorn", "von Breslau", "z Kazimierza", "Węgrzyn", "Ruś", "Litwin"

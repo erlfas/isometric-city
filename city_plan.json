@@ -46226,7 +46226,7 @@
     },
     {
       "id": "cit_0008",
-      "name": "Anna Złotnik",
+      "name": "Anna Rymarz",
       "gender": "female",
       "trade": "Stone Mason",
       "guildRank": "journeyman",
@@ -46541,7 +46541,7 @@
     },
     {
       "id": "cit_0013",
-      "name": "Klemens Złotnik",
+      "name": "Klemens Rymarz",
       "gender": "male",
       "trade": "Stone Mason",
       "guildRank": "laborer",
@@ -46730,7 +46730,7 @@
     },
     {
       "id": "cit_0016",
-      "name": "Gunter Złotnik",
+      "name": "Gunter Rymarz",
       "gender": "male",
       "trade": "Wheelwright",
       "guildRank": "journeyman",
@@ -46919,7 +46919,7 @@
     },
     {
       "id": "cit_0019",
-      "name": "Polska Białobłocki",
+      "name": "Dobrochna Białobłocki",
       "gender": "female",
       "trade": "Candlemaker",
       "guildRank": "journeyman",
@@ -46982,7 +46982,7 @@
     },
     {
       "id": "cit_0020",
-      "name": "Polska Kmieć",
+      "name": "Dobrochna Kmieć",
       "gender": "female",
       "trade": "Shoemaker",
       "guildRank": "master",
@@ -48230,7 +48230,7 @@
     },
     {
       "id": "cit_0040",
-      "name": "Polska Miecznik",
+      "name": "Dobrochna Miecznik",
       "gender": "female",
       "trade": "Candlemaker",
       "guildRank": "apprentice",
@@ -48797,7 +48797,7 @@
     },
     {
       "id": "cit_0049",
-      "name": "Hanusz Złotnik",
+      "name": "Hanusz Rymarz",
       "gender": "male",
       "trade": "Furrier",
       "guildRank": "laborer",
@@ -48860,7 +48860,7 @@
     },
     {
       "id": "cit_0050",
-      "name": "Polska von Breslau",
+      "name": "Dobrochna von Breslau",
       "gender": "female",
       "trade": "Goldsmith",
       "guildRank": "journeyman",
@@ -49175,7 +49175,7 @@
     },
     {
       "id": "cit_0055",
-      "name": "Polska Cieśla",
+      "name": "Dobrochna Cieśla",
       "gender": "female",
       "trade": "Carpenter",
       "guildRank": "apprentice",
@@ -50360,7 +50360,7 @@
     },
     {
       "id": "cit_0074",
-      "name": "Polska Kramarz",
+      "name": "Dobrochna Kramarz",
       "gender": "female",
       "trade": "Baker",
       "guildRank": "journeyman",
@@ -50990,7 +50990,7 @@
     },
     {
       "id": "cit_0084",
-      "name": "Stanisław Złotnik",
+      "name": "Stanisław Rymarz",
       "gender": "male",
       "trade": "Town Halberdier & Gate Watch",
       "guildRank": "sergeant",
@@ -51041,7 +51041,7 @@
     },
     {
       "id": "cit_0085",
-      "name": "Polska Wójtowicz",
+      "name": "Dobrochna Wójtowicz",
       "gender": "female",
       "trade": "Cooper",
       "guildRank": "apprentice",
@@ -53738,7 +53738,7 @@
     },
     {
       "id": "cit_0128",
-      "name": "Biernacik Złotnik",
+      "name": "Biernacik Rymarz",
       "gender": "male",
       "trade": "Brewer",
       "guildRank": "guildmaster",
@@ -54242,7 +54242,7 @@
     },
     {
       "id": "cit_0136",
-      "name": "Polska Bednarz",
+      "name": "Dobrochna Bednarz",
       "gender": "female",
       "trade": "Stone Mason",
       "guildRank": "journeyman",
@@ -54734,7 +54734,7 @@
     },
     {
       "id": "cit_0144",
-      "name": "Tomasz Złotnik",
+      "name": "Tomasz Rymarz",
       "gender": "male",
       "trade": "Carpenter",
       "guildRank": "master",
@@ -59927,7 +59927,7 @@
     },
     {
       "id": "cit_0227",
-      "name": "Wawrzyniec Złotnik",
+      "name": "Wawrzyniec Rymarz",
       "gender": "male",
       "trade": "Candlemaker",
       "guildRank": "apprentice",
@@ -61868,7 +61868,7 @@
     },
     {
       "id": "cit_0258",
-      "name": "Polska von Thorn",
+      "name": "Dobrochna von Thorn",
       "gender": "female",
       "trade": "Blacksmith",
       "guildRank": "laborer",
@@ -63935,7 +63935,7 @@
     },
     {
       "id": "cit_0291",
-      "name": "Polska Kozioł",
+      "name": "Dobrochna Kozioł",
       "gender": "female",
       "trade": "Tanner",
       "guildRank": "journeyman",
@@ -64376,7 +64376,7 @@
     },
     {
       "id": "cit_0298",
-      "name": "Barbara Złotnik",
+      "name": "Barbara Rymarz",
       "gender": "female",
       "trade": "Blacksmith",
       "guildRank": "journeyman",
@@ -64754,7 +64754,7 @@
     },
     {
       "id": "cit_0304",
-      "name": "Polska Kozioł",
+      "name": "Dobrochna Kozioł",
       "gender": "female",
       "trade": "Tanner",
       "guildRank": "apprentice",
@@ -65183,7 +65183,7 @@
     },
     {
       "id": "cit_0311",
-      "name": "Jan Złotnik",
+      "name": "Jan Rymarz",
       "gender": "male",
       "trade": "Brewer",
       "guildRank": "guildmaster",
@@ -69821,7 +69821,7 @@
     },
     {
       "id": "cit_0385",
-      "name": "Barbara Złotnik",
+      "name": "Barbara Rymarz",
       "gender": "female",
       "trade": "Stone Mason",
       "guildRank": "laborer",
@@ -71069,7 +71069,7 @@
     },
     {
       "id": "cit_0405",
-      "name": "Grzegorz Złotnik",
+      "name": "Grzegorz Rymarz",
       "gender": "male",
       "trade": "Collegiate Vicar",
       "guildRank": "brother",
@@ -71888,7 +71888,7 @@
     },
     {
       "id": "cit_0418",
-      "name": "Ofka Złotnik",
+      "name": "Ofka Rymarz",
       "gender": "female",
       "trade": "Brewer",
       "guildRank": "guildmaster",
@@ -72443,7 +72443,7 @@
     },
     {
       "id": "cit_0427",
-      "name": "Polska Kmieć",
+      "name": "Dobrochna Kmieć",
       "gender": "female",
       "trade": "Roper",
       "guildRank": "laborer",
@@ -72884,7 +72884,7 @@
     },
     {
       "id": "cit_0434",
-      "name": "Zofia Złotnik",
+      "name": "Zofia Rymarz",
       "gender": "female",
       "trade": "Brewer",
       "guildRank": "laborer",
@@ -76010,7 +76010,7 @@
     },
     {
       "id": "cit_0484",
-      "name": "Polska Ruś",
+      "name": "Dobrochna Ruś",
       "gender": "female",
       "trade": "Goldsmith",
       "guildRank": "journeyman",
@@ -76262,7 +76262,7 @@
     },
     {
       "id": "cit_0488",
-      "name": "Agnieszka Złotnik",
+      "name": "Agnieszka Rymarz",
       "gender": "female",
       "trade": "Tailor",
       "guildRank": "journeyman",
@@ -76514,7 +76514,7 @@
     },
     {
       "id": "cit_0492",
-      "name": "Stanisław Złotnik",
+      "name": "Stanisław Rymarz",
       "gender": "male",
       "trade": "Tailor",
       "guildRank": "laborer",
@@ -79955,7 +79955,7 @@
     },
     {
       "id": "cit_0547",
-      "name": "Polska z Lublina",
+      "name": "Dobrochna z Lublina",
       "gender": "female",
       "trade": "Brewer",
       "guildRank": "journeyman",
@@ -80888,7 +80888,7 @@
     },
     {
       "id": "cit_0562",
-      "name": "Polska Garbacz",
+      "name": "Dobrochna Garbacz",
       "gender": "female",
       "trade": "Carpenter",
       "guildRank": "master",
@@ -81266,7 +81266,7 @@
     },
     {
       "id": "cit_0568",
-      "name": "Agnieszka Złotnik",
+      "name": "Agnieszka Rymarz",
       "gender": "female",
       "trade": "Baker",
       "guildRank": "journeyman",
@@ -82892,7 +82892,7 @@
     },
     {
       "id": "cit_0594",
-      "name": "Sędziwój Złotnik",
+      "name": "Sędziwój Rymarz",
       "gender": "male",
       "trade": "Cooper",
       "guildRank": "journeyman",
@@ -84581,7 +84581,7 @@
     },
     {
       "id": "cit_0621",
-      "name": "Dorota Złotnik",
+      "name": "Dorota Rymarz",
       "gender": "female",
       "trade": "Tailor",
       "guildRank": "laborer",
@@ -85022,7 +85022,7 @@
     },
     {
       "id": "cit_0628",
-      "name": "Polska Szewc",
+      "name": "Dobrochna Szewc",
       "gender": "female",
       "trade": "Goldsmith",
       "guildRank": "apprentice",
@@ -85274,7 +85274,7 @@
     },
     {
       "id": "cit_0632",
-      "name": "Agnieszka Złotnik",
+      "name": "Agnieszka Rymarz",
       "gender": "female",
       "trade": "Candlemaker",
       "guildRank": "laborer",
@@ -85463,7 +85463,7 @@
     },
     {
       "id": "cit_0635",
-      "name": "Polska Kołodziej",
+      "name": "Dobrochna Kołodziej",
       "gender": "female",
       "trade": "Butcher",
       "guildRank": "master",
@@ -86207,7 +86207,7 @@
     },
     {
       "id": "cit_0647",
-      "name": "Wichna Złotnik",
+      "name": "Wichna Rymarz",
       "gender": "female",
       "trade": "Blacksmith",
       "guildRank": "laborer",
@@ -86585,7 +86585,7 @@
     },
     {
       "id": "cit_0653",
-      "name": "Polska Litwin",
+      "name": "Dobrochna Litwin",
       "gender": "female",
       "trade": "Weaver",
       "guildRank": "master",
@@ -87530,7 +87530,7 @@
     },
     {
       "id": "cit_0668",
-      "name": "Polska z Kazimierza",
+      "name": "Dobrochna z Kazimierza",
       "gender": "female",
       "trade": "Furrier",
       "guildRank": "journeyman",
@@ -88337,7 +88337,7 @@
     },
     {
       "id": "cit_0681",
-      "name": "Jan Złotnik",
+      "name": "Jan Rymarz",
       "gender": "male",
       "trade": "Groom",
       "guildRank": "laborer",
@@ -89030,7 +89030,7 @@
     },
     {
       "id": "cit_0692",
-      "name": "Polska Miecznik",
+      "name": "Dobrochna Miecznik",
       "gender": "female",
       "trade": "Shoemaker",
       "guildRank": "laborer",
@@ -89408,7 +89408,7 @@
     },
     {
       "id": "cit_0698",
-      "name": "Polska Sukiennik",
+      "name": "Dobrochna Sukiennik",
       "gender": "female",
       "trade": "Carpenter",
       "guildRank": "journeyman",
@@ -89774,7 +89774,7 @@
     },
     {
       "id": "cit_0704",
-      "name": "Hanusz Złotnik",
+      "name": "Hanusz Rymarz",
       "gender": "male",
       "trade": "Cooper",
       "guildRank": "journeyman",
@@ -90089,7 +90089,7 @@
     },
     {
       "id": "cit_0709",
-      "name": "Polska Kowal",
+      "name": "Dobrochna Kowal",
       "gender": "female",
       "trade": "Brewer",
       "guildRank": "guildmaster",
@@ -90278,7 +90278,7 @@
     },
     {
       "id": "cit_0712",
-      "name": "Polska Węgrzyn",
+      "name": "Dobrochna Węgrzyn",
       "gender": "female",
       "trade": "Shoemaker",
       "guildRank": "journeyman",
@@ -91337,7 +91337,7 @@
     },
     {
       "id": "cit_0729",
-      "name": "Polska Kramarz",
+      "name": "Dobrochna Kramarz",
       "gender": "female",
       "trade": "Wheelwright",
       "guildRank": "laborer",
@@ -91841,7 +91841,7 @@
     },
     {
       "id": "cit_0737",
-      "name": "Dobiesław Złotnik",
+      "name": "Dobiesław Rymarz",
       "gender": "male",
       "trade": "Carpenter",
       "guildRank": "laborer",
@@ -94097,7 +94097,7 @@
     },
     {
       "id": "cit_0773",
-      "name": "Jadwiga Złotnik",
+      "name": "Jadwiga Rymarz",
       "gender": "female",
       "trade": "Potter",
       "guildRank": "master",
@@ -95093,7 +95093,7 @@
     },
     {
       "id": "cit_0789",
-      "name": "Polska Kowal",
+      "name": "Dobrochna Kowal",
       "gender": "female",
       "trade": "Carpenter",
       "guildRank": "apprentice",
@@ -96038,7 +96038,7 @@
     },
     {
       "id": "cit_0804",
-      "name": "Polska Litwin",
+      "name": "Dobrochna Litwin",
       "gender": "female",
       "trade": "Carpenter",
       "guildRank": "master",
@@ -96101,7 +96101,7 @@
     },
     {
       "id": "cit_0805",
-      "name": "Jakub Złotnik",
+      "name": "Jakub Rymarz",
       "gender": "male",
       "trade": "Blacksmith",
       "guildRank": "laborer",
@@ -96656,7 +96656,7 @@
     },
     {
       "id": "cit_0814",
-      "name": "Bogumiła Złotnik",
+      "name": "Bogumiła Rymarz",
       "gender": "female",
       "trade": "Butcher",
       "guildRank": "journeyman",
@@ -97412,7 +97412,7 @@
     },
     {
       "id": "cit_0826",
-      "name": "Polska Kowal",
+      "name": "Dobrochna Kowal",
       "gender": "female",
       "trade": "Blacksmith",
       "guildRank": "journeyman",
@@ -98786,7 +98786,7 @@
     },
     {
       "id": "cit_0848",
-      "name": "Biernacik Złotnik",
+      "name": "Biernacik Rymarz",
       "gender": "male",
       "trade": "Woodcutter",
       "guildRank": "journeyman",
@@ -99605,7 +99605,7 @@
     },
     {
       "id": "cit_0861",
-      "name": "Barbara Złotnik",
+      "name": "Barbara Rymarz",
       "gender": "female",
       "trade": "Tailor",
       "guildRank": "laborer",
@@ -100223,7 +100223,7 @@
     },
     {
       "id": "cit_0871",
-      "name": "Polska Sukiennik",
+      "name": "Dobrochna Sukiennik",
       "gender": "female",
       "trade": "Tailor",
       "guildRank": "apprentice",
@@ -100286,7 +100286,7 @@
     },
     {
       "id": "cit_0872",
-      "name": "Małgorzata Złotnik",
+      "name": "Małgorzata Rymarz",
       "gender": "female",
       "trade": "Baker",
       "guildRank": "journeyman",
@@ -101912,7 +101912,7 @@
     },
     {
       "id": "cit_0898",
-      "name": "Katarzyna Złotnik",
+      "name": "Katarzyna Rymarz",
       "gender": "female",
       "trade": "Wheelwright",
       "guildRank": "apprentice",
@@ -103235,7 +103235,7 @@
     },
     {
       "id": "cit_0919",
-      "name": "Polska Ruś",
+      "name": "Dobrochna Ruś",
       "gender": "female",
       "trade": "Armorer",
       "guildRank": "laborer",
@@ -105176,7 +105176,7 @@
     },
     {
       "id": "cit_0950",
-      "name": "Polska Włodarz",
+      "name": "Dobrochna Włodarz",
       "gender": "female",
       "trade": "Wheelwright",
       "guildRank": "journeyman",
@@ -105479,7 +105479,7 @@
     },
     {
       "id": "cit_0955",
-      "name": "Paweł Złotnik",
+      "name": "Paweł Rymarz",
       "gender": "male",
       "trade": "Cooper",
       "guildRank": "journeyman",
@@ -105668,7 +105668,7 @@
     },
     {
       "id": "cit_0958",
-      "name": "Przecław Złotnik",
+      "name": "Przecław Rymarz",
       "gender": "male",
       "trade": "Butcher",
       "guildRank": "apprentice",
@@ -110369,7 +110369,7 @@
     },
     {
       "id": "cit_1033",
-      "name": "Jan Złotnik",
+      "name": "Jan Rymarz",
       "gender": "male",
       "trade": "Wheelwright",
       "guildRank": "laborer",
@@ -115373,7 +115373,7 @@
     },
     {
       "id": "cit_1113",
-      "name": "Polska Kowal",
+      "name": "Dobrochna Kowal",
       "gender": "female",
       "trade": "Shoemaker",
       "guildRank": "laborer",
@@ -115436,7 +115436,7 @@
     },
     {
       "id": "cit_1114",
-      "name": "Polska Cieśla",
+      "name": "Dobrochna Cieśla",
       "gender": "female",
       "trade": "Tanner",
       "guildRank": "laborer",
@@ -115928,7 +115928,7 @@
     },
     {
       "id": "cit_1122",
-      "name": "Bogumiła Złotnik",
+      "name": "Bogumiła Rymarz",
       "gender": "female",
       "trade": "Weaver",
       "guildRank": "journeyman",
@@ -116936,7 +116936,7 @@
     },
     {
       "id": "cit_1138",
-      "name": "Polska Kmieć",
+      "name": "Dobrochna Kmieć",
       "gender": "female",
       "trade": "Stone Mason",
       "guildRank": "laborer",
@@ -117062,7 +117062,7 @@
     },
     {
       "id": "cit_1140",
-      "name": "Polska Garbacz",
+      "name": "Dobrochna Garbacz",
       "gender": "female",
       "trade": "Shoemaker",
       "guildRank": "apprentice",
@@ -117440,7 +117440,7 @@
     },
     {
       "id": "cit_1146",
-      "name": "Polska Grodzki",
+      "name": "Dobrochna Grodzki",
       "gender": "female",
       "trade": "Wheelwright",
       "guildRank": "journeyman",
@@ -119999,7 +119999,7 @@
     },
     {
       "id": "cit_1187",
-      "name": "Mikołaj Złotnik",
+      "name": "Mikołaj Rymarz",
       "gender": "male",
       "trade": "Shoemaker",
       "guildRank": "guildmaster",
@@ -120629,7 +120629,7 @@
     },
     {
       "id": "cit_1197",
-      "name": "Lutko Złotnik",
+      "name": "Lutko Rymarz",
       "gender": "male",
       "trade": "Butcher",
       "guildRank": "laborer",
@@ -121625,7 +121625,7 @@
     },
     {
       "id": "cit_1213",
-      "name": "Klemens Złotnik",
+      "name": "Klemens Rymarz",
       "gender": "male",
       "trade": "Candlemaker",
       "guildRank": "laborer",
@@ -122444,7 +122444,7 @@
     },
     {
       "id": "cit_1226",
-      "name": "Polska Piwowar",
+      "name": "Dobrochna Piwowar",
       "gender": "female",
       "trade": "Blacksmith",
       "guildRank": "journeyman",
@@ -122696,7 +122696,7 @@
     },
     {
       "id": "cit_1230",
-      "name": "Polska z Chodla",
+      "name": "Dobrochna z Chodla",
       "gender": "female",
       "trade": "Blacksmith",
       "guildRank": "laborer",
@@ -124133,7 +124133,7 @@
     },
     {
       "id": "cit_1253",
-      "name": "Barbara Złotnik",
+      "name": "Barbara Rymarz",
       "gender": "female",
       "trade": "Wheelwright",
       "guildRank": "laborer",
@@ -125696,7 +125696,7 @@
     },
     {
       "id": "cit_1278",
-      "name": "Polska z Kazimierza",
+      "name": "Dobrochna z Kazimierza",
       "gender": "female",
       "trade": "Brewer",
       "guildRank": "guildmaster",
@@ -125822,7 +125822,7 @@
     },
     {
       "id": "cit_1280",
-      "name": "Klemens Złotnik",
+      "name": "Klemens Rymarz",
       "gender": "male",
       "trade": "Shoemaker",
       "guildRank": "journeyman",
@@ -126200,7 +126200,7 @@
     },
     {
       "id": "cit_1286",
-      "name": "Polska von Thorn",
+      "name": "Dobrochna von Thorn",
       "gender": "female",
       "trade": "Cooper",
       "guildRank": "guildmaster",
@@ -128078,7 +128078,7 @@
     },
     {
       "id": "cit_1316",
-      "name": "Maciej Złotnik",
+      "name": "Maciej Rymarz",
       "gender": "male",
       "trade": "Town Halberdier & Gate Watch",
       "guildRank": "guardsman",
@@ -130385,7 +130385,7 @@
     },
     {
       "id": "cit_1353",
-      "name": "Bogumiła Złotnik",
+      "name": "Bogumiła Rymarz",
       "gender": "female",
       "trade": "Carpenter",
       "guildRank": "apprentice",
@@ -130448,7 +130448,7 @@
     },
     {
       "id": "cit_1354",
-      "name": "Polska Krawiec",
+      "name": "Dobrochna Krawiec",
       "gender": "female",
       "trade": "Weaver",
       "guildRank": "apprentice",
@@ -130700,7 +130700,7 @@
     },
     {
       "id": "cit_1358",
-      "name": "Polska Węgrzyn",
+      "name": "Dobrochna Węgrzyn",
       "gender": "female",
       "trade": "Brewer",
       "guildRank": "guildmaster",
@@ -130952,7 +130952,7 @@
     },
     {
       "id": "cit_1362",
-      "name": "Polska z Lublina",
+      "name": "Dobrochna z Lublina",
       "gender": "female",
       "trade": "Carpenter",
       "guildRank": "journeyman",
@@ -131519,7 +131519,7 @@
     },
     {
       "id": "cit_1371",
-      "name": "Grzegorz Złotnik",
+      "name": "Grzegorz Rymarz",
       "gender": "male",
       "trade": "Blacksmith",
       "guildRank": "laborer",
@@ -133838,7 +133838,7 @@
     },
     {
       "id": "cit_1408",
-      "name": "Lutko Złotnik",
+      "name": "Lutko Rymarz",
       "gender": "male",
       "trade": "Royal Factor",
       "guildRank": "foreign_merchant",
@@ -133901,7 +133901,7 @@
     },
     {
       "id": "cit_1409",
-      "name": "Stanisław Złotnik",
+      "name": "Stanisław Rymarz",
       "gender": "male",
       "trade": "Hanseatic Merchant",
       "guildRank": "foreign_merchant",
@@ -134720,7 +134720,7 @@
     },
     {
       "id": "cit_1422",
-      "name": "Sędziwój Złotnik",
+      "name": "Sędziwój Rymarz",
       "gender": "male",
       "trade": "Hanseatic Merchant",
       "guildRank": "foreign_merchant",
@@ -135035,7 +135035,7 @@
     },
     {
       "id": "cit_1427",
-      "name": "Andrzej Złotnik",
+      "name": "Andrzej Rymarz",
       "gender": "male",
       "trade": "Ruthenian Fur Merchant",
       "guildRank": "foreign_merchant",
@@ -136043,7 +136043,7 @@
     },
     {
       "id": "cit_1443",
-      "name": "Jodok Złotnik",
+      "name": "Jodok Rymarz",
       "gender": "male",
       "trade": "Hungarian Wine Merchant",
       "guildRank": "foreign_merchant",
@@ -136799,7 +136799,7 @@
     },
     {
       "id": "cit_1455",
-      "name": "Przecław Złotnik",
+      "name": "Przecław Rymarz",
       "gender": "male",
       "trade": "Ruthenian Fur Merchant",
       "guildRank": "foreign_merchant",
@@ -136925,7 +136925,7 @@
     },
     {
       "id": "cit_1457",
-      "name": "Michał Złotnik",
+      "name": "Michał Rymarz",
       "gender": "male",
       "trade": "Hungarian Wine Merchant",
       "guildRank": "foreign_merchant",
@@ -137492,7 +137492,7 @@
     },
     {
       "id": "cit_1466",
-      "name": "Wawrzyniec Złotnik",
+      "name": "Wawrzyniec Rymarz",
       "gender": "male",
       "trade": "Hungarian Wine Merchant",
       "guildRank": "foreign_merchant",
