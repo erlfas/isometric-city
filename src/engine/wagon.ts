@@ -31,7 +31,8 @@ import { BlobShadows, commitRig, makeRigMesh, writePose, type RigDef, type RigDr
  *
  * Citizens: the wagon is a moving obstacle (simulation vehicles: two capsules, wagon and
  * team, avoided by time to collision); people standing or chatting in its way are asked to
- * step aside and it waits for them (vehicleSweep), giving up waiting after BLOCK_GIVEUP s.
+ * step aside and it waits for them (vehicleSweep), giving up waiting after BLOCK_GIVEUP s;
+ * the player's horse (sim.riders, src/game/riding.ts) it always waits for (he is stood aside).
  *
  * Model: vehicle_wagon (build_animals.py build_wagon; WAGON here mirrors its dimensions),
  * rigid parts on the shared rig (rigid-rig.ts): body, the fore carriage (front axle, pole)
@@ -495,11 +496,17 @@ export class Wagon {
     const te = clamp(tau - this.delay, 0, tr.T);
     const k = this.sampleAt(te);
     const vNow = this.speedAt(k, te);
-    let blocked = false;
-    if (vNow > 0.05 && this.ghost <= 0) blocked = this.sweep(k, vNow) > 0;
+    let blocked = false, byRider = false;
+    if (vNow > 0.05) {
+      // the player's horse in the way: always waited for (riding.ts stands him aside when he
+      // is not being ridden; a rider can move); people: until BLOCK_GIVEUP, then pressed past
+      const n = this.sweep(k, vNow);
+      byRider = this.sim.riderInSweep;
+      blocked = byRider || (this.ghost <= 0 && n > 0);
+    }
     this.ghost = Math.max(0, this.ghost - dtau);
     if (blocked) {
-      this.blockedFor += dtau;
+      if (!byRider) this.blockedFor += dtau;
       this.stat.blockedS += dtau;
       this.stat.longestBlock = Math.max(this.stat.longestBlock, this.blockedFor);
       if (this.blockedFor > BLOCK_GIVEUP) { this.ghost = 4; this.blockedFor = 0; }
@@ -616,11 +623,11 @@ export class Wagon {
     if (tr.rev[k]) {
       const bx = tr.bx[k], bz = tr.bz[k], ul = hyp(tr.fx[k] - bx, tr.fz[k] - bz) || 1;
       const ux = -(tr.fx[k] - bx) / ul, uz = -(tr.fz[k] - bz) / ul;
-      return this.sim.vehicleSweep(bx + ux * 1.1, bz + uz * 1.1, ux, uz, Math.min(len, 3), 1.0);
+      return this.sim.vehicleSweep(bx + ux * 1.1, bz + uz * 1.1, ux, uz, Math.min(len, 3), 1.0, true);
     }
     const px = tr.px[k], pz = tr.pz[k], ul = hyp(px - tr.fx[k], pz - tr.fz[k]) || 1;
     const ux = (px - tr.fx[k]) / ul, uz = (pz - tr.fz[k]) / ul;
-    return this.sim.vehicleSweep(px - ux * 0.5, pz - uz * 0.5, ux, uz, len, 1.35);
+    return this.sim.vehicleSweep(px - ux * 0.5, pz - uz * 0.5, ux, uz, len, 1.35, true);
   }
 
   // ---------------------------------------------------------------- pose

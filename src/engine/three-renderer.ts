@@ -208,6 +208,9 @@ export class ThreeIsometricRenderer {
    *  this far ahead of the focus (world x, z). 1 and 0 on foot. */
   public rideZoom = 1;
   public rideLead = { x: 0, z: 0 };
+  /** Riding: a town gate between the camera and Jan ghosts like any building (on foot one he
+   *  is at stays solid, updateCutaway). */
+  public ghostGates = false;
   private free = false;
   private panOffset = new THREE.Vector3();
   private panHold = 0;
@@ -1193,7 +1196,8 @@ export class ThreeIsometricRenderer {
       for (let i = 0; i < bounds.length; i++) {
         if (t.has(i) || this.statics.isHidden(i)) continue;
         // A town gate the focus is at stays solid: a shut gate must read as shut.
-        if (c && c === this.focusCitizen && pl[i].name.startsWith('gate_')
+        // (Not while he rides: a horse never goes through, and horse and rider must be seen.)
+        if (c && c === this.focusCitizen && !this.ghostGates && pl[i].name.startsWith('gate_')
           && Math.hypot(pl[i].x - fx, pl[i].z - fz) < GATE_SOLID) continue;
         const hit = this.cutRay.intersectBox(bounds[i], this.cutHit);
         if (!hit || hit.distanceTo(this.cutRay.origin) >= 60) continue;

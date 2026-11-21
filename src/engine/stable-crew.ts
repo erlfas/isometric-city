@@ -31,7 +31,11 @@ import type { Wagon } from './wagon';
  * The game's requests (src/game/riding.ts, the horse lent to Jan): `saddle` (fetch it, tie it
  * at a post, SADDLE_S s of the harness loop) and `fetchHome` (walk out to it where it was
  * left, tied, and lead it home), done by any groom, called from home off shift if need be;
- * a dropped one is asked again. `reserved` horses are left out of the crew's own jobs.
+ * a horse that stands out somewhere is led through the request's `via` points first (riding.ts:
+ * a horse route on the ride map, never through a town gate); a dropped one is asked again,
+ * MAX_DROPS times, then `failed`. `reserved` horses are left out of the crew's own jobs.
+ * The stablemaster works outdoors only (Simulation.workOutdoors; his watch place by the long
+ * stable is his alone), so the player finds him in the yard during his working hours.
  *
  * Debug: __lublin.stable.stats() (jobs, per-horse holder and place).
  */
@@ -69,9 +73,22 @@ type JobKind = 'out' | 'in' | 'team' | 'home' | 'shoe' | 'unshoe' | 'saddle';
 interface Place { x: number; z: number; yaw?: number }
 /** Asked for by the game (src/game/riding.ts): saddle a horse at a post, or fetch one home.
  *  Started when the horse is free and some groom can go (on shift or not); re-asked if dropped. */
-interface Request { kind: 'saddle' | 'home'; h: Horse; at: Place | null; done: () => void }
+interface Request {
+  kind: 'saddle' | 'home'; h: Horse; at: Place | null; done: () => void;
+  /** A horse led from where it stands (not the stall or the paddock): the points the groom
+   *  leads it through first (x, z pairs; riding.ts: a horse route on the ride map, so a horse
+   *  never passes a town gate); then on to where it goes as usual. */
+  via?: Float32Array | null;
+  /** The groom has the horse on his rope (riding.ts: a toast). */
+  onTaken?: () => void;
+  /** Given up MAX_DROPS times (a groom stuck each time): not asked again; this instead. */
+  failed?: () => void;
+  drops?: number;
+}
 /** Real seconds the groom spends saddling at the post. */
-const SADDLE_S = 6;
+const SADDLE_S = 4;
+/** A game request dropped this often is given up (Request.failed). */
+const MAX_DROPS = 2;
 interface Job {
   kind: JobKind;
   horses: Horse[];
@@ -89,6 +106,8 @@ interface Job {
   door: Door | null;
   /** Settle: where each horse ends up (tied). */
   ends: Place[];
+  /** Leading through the request's via points: the next one's index. */
+  vk: number;
 }
 
 const hyp = Math.hypot;
@@ -103,6 +122,8 @@ export class StableCrew {
   /** A stall's work slot -> the horse stall it faces. */
   private slotStall = new Map<Slot, Stall>();
   private shoeSpots = new Set<Spot>();
+  /** The stablemaster's watch place in the yard (stable_long), his alone. */
+  private masterSpot: Spot | null = null;
   private forge: Building | null = null;
   private tie: Tie | null = null;
   private stableDoors: Door[] = [];
@@ -143,7 +164,10 @@ export class StableCrew {
       if (b.name === 'stable_long') this.stableDoors.push(...b.doors);
     }
     if (!this.site.size) return;
+    for (const b of this.site) if (b.name === 'stable_long') this.masterSpot = b.spots.find((s) => s.anim === 'watch') ?? null;
     sim.workFits = (c, b, s) => this.fits(c, b, s);
+    // The stablemaster keeps to the yard while he works (the player comes to him for the horse).
+    sim.workOutdoors = (c, b) => this.site.has(b) && c.trade === 'Stablemaster';
     horses.managed = !!this.stableDoors.length && !!horses.gate(0);
   }
 
@@ -158,6 +182,8 @@ export class StableCrew {
       const st = this.slotStall.get(s);
       return !st || this.horseIn(st);
     }
+    // his watch place by the stable's long side: the stablemaster's own
+    if (s === this.masterSpot) return trade === 'stablemaster';
     const who = s.anim ? LOOP_TRADES[s.anim] : undefined;
     if (who && !who.includes(trade)) return false;
     const tied = !!this.tie && this.tie.taken > 0;
@@ -200,16 +226,18 @@ export class StableCrew {
   /** A groom fetches h (from its stall, the paddock or where it stands tied), leads it to `at`,
    *  ties it there and saddles it (SADDLE_S s of the harness loop); then `done` (h is still tied:
    *  the caller takes it). Any groom goes, on shift or not. */
-  saddle(h: Horse, at: Place, done: () => void): void {
+  saddle(h: Horse, at: Place, done: () => void, more: Pick<Request, 'via' | 'onTaken' | 'failed'> = {}): void {
     this.cancel(h);
-    this.requests.push({ kind: 'saddle', h, at, done });
+    this.requests.push({ kind: 'saddle', h, at, done, ...more });
+    // loose in the paddock: called to the gate now, so he is there when the groom is
+    if (!h.inStall && !h.held) { const g = this.horses.gate(3.5); if (g) this.horses.call(h, g.x, g.z); }
   }
 
   /** A groom walks out to h (tied where it stands: Horses.tie) and leads it home: the paddock
-   *  by day, its stall at night; then `done`. */
-  fetchHome(h: Horse, done: () => void): void {
+   *  by day, its stall at night (through `via` first); then `done`. */
+  fetchHome(h: Horse, done: () => void, more: Pick<Request, 'via' | 'onTaken' | 'failed'> = {}): void {
     this.cancel(h);
-    this.requests.push({ kind: 'home', h, at: null, done });
+    this.requests.push({ kind: 'home', h, at: null, done, ...more });
   }
 
   /** Drop any request or job for h (a horse on the rope is tied where it stands). */
@@ -332,8 +360,11 @@ export class StableCrew {
     // far out (a horse left by the quarry): the walk there and back takes longer
     const [gx0, gz0] = this.sim.posOf(g);
     const far = hyp(gx0 - pick.x, gz0 - pick.z) + hyp(pick.x - to.x, pick.z - to.z);
+    const via = req?.via && h0.held ? req.via : null;
+    let viaLen = 0;
+    if (via) for (let k = 2; k < via.length; k += 2) viaLen += hyp(via[k] - via[k - 2], via[k + 1] - via[k - 1]);
     const job: Job = { kind, horses, groom: g, stage: 'fetch', pick, to, t: 0, age: 0, door, ends, req,
-      giveUp: GIVE_UP + far / 1.2 };
+      giveUp: GIVE_UP + (far + viaLen) / 1.2, vk: via ? 1 : 1e9 };
     this.jobs.push(job);
     // the paddock's horses come to the gate when he calls
     if (!h0.inStall && !h0.held) horses.forEach((h, k) => this.horses.call(h, gateIn.x + (k - 0.5) * 2.2, gateIn.z));
@@ -412,6 +443,17 @@ export class StableCrew {
       }
       case 'lead': {
         this.follow(j, gx, gz, dt);
+        const p = this.leg(j);
+        if (p !== j.to) {
+          // through the request's via points (a horse's way, outside the walls), not stopping
+          if (hyp(gx - p.x, gz - p.z) < 2 || (sim.waiting(g) && hyp(gx - p.x, gz - p.z) < 4)) {
+            j.vk++;
+            const q = this.leg(j);
+            sim.unsummon(g);
+            sim.summon(g, q.x, q.z, sim.simClock + 1, this.task(j.kind, j.horses), 'LEADING');
+          }
+          return;
+        }
         if (!there(j.to)) return;
         if (j.horses.some((h) => hyp(h.x - gx, h.z - gz) > LEAD + HEAD + SIDE + 1.2)) return;
         this.arrive(j, hour);
@@ -470,11 +512,23 @@ export class StableCrew {
 
   private lead(j: Job): void {
     const g = j.groom;
+    const p = this.leg(j);
     this.sim.unsummon(g);
-    this.sim.summon(g, j.to.x, j.to.z, this.sim.simClock + 1, this.task(j.kind, j.horses), 'LEADING');
+    this.sim.summon(g, p.x, p.z, this.sim.simClock + 1, this.task(j.kind, j.horses), 'LEADING');
     j.stage = 'lead'; j.t = 0;
     this.stat.led += j.horses.length;
+    j.req?.onTaken?.();
   }
+
+  /** Where the groom leads them next: the next via point, else where they go. */
+  private leg(j: Job): Place {
+    const v = j.req?.via;
+    if (!v || j.vk * 2 >= v.length) return j.to;
+    const p = this.viaPt;
+    p.x = v[j.vk * 2]; p.z = v[j.vk * 2 + 1];
+    return p;
+  }
+  private viaPt: Place = { x: 0, z: 0 };
 
   /** The horses after his hand: LEAD m behind him, two side by side. */
   private follow(j: Job, gx: number, gz: number, dt: number): void {
@@ -566,8 +620,12 @@ export class StableCrew {
     if (j.stage === 'harness') { c.activityAnim = undefined; c.faceYaw = undefined; }
     this.sim.unsummon(j.groom);
     this.jobs.splice(this.jobs.indexOf(j), 1);
-    if (j.req) this.requests.push(j.req);
     if (count) this.stat.dropped++;
+    const r = j.req;
+    if (!r) return;
+    // given up too often (stuck each time): the game decides (riding.ts puts him away)
+    if (count && (r.drops = (r.drops ?? 0) + 1) >= MAX_DROPS && r.failed) { r.failed(); return; }
+    this.requests.push(r);
   }
 
   private dropAll(): void {

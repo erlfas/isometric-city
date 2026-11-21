@@ -279,6 +279,14 @@ export class SimulationEngine {
   public vehicles: Vehicle[] = [];
   /** The player's horse (src/game/riding.ts), ridden or standing: avoided like a vehicle. */
   public riders: Vehicle[] = [];
+  /** The last vehicleSweep(withRiders) found the player's horse in its corridor. */
+  public riderInSweep = false;
+  /** When (sim clock h) and along which corridor a vehicle last found the horse in its way
+   *  (riding.ts stands him aside). */
+  public readonly riderAsked = { at: -1e9, ax: 0, az: 0, dx: 0, dz: 0, half: 0 };
+  /** Work in building b outdoors only (stable-crew.ts: the stablemaster keeps to the yard, where
+   *  the player can find him): a free work spot always, else beside a door, never inside. */
+  public workOutdoors: ((c: Citizen, b: Building) => boolean) | null = null;
   /** Metres around the camera's ground rectangle simulated in full (setView); riding.ts widens
    *  it while Jan rides, so walkers ahead of a cantering horse steer in time. */
   public viewMargin = VIEW_MARGIN;
@@ -1162,10 +1170,15 @@ export class SimulationEngine {
     }
     const b = this.buildings.resolve(loc);
     if (b) {
+      const outdoors = working && !!this.workOutdoors?.(ag.c, b);
       if (working && b.spots.length) {
         // Visible work for about two in three workers when the building has free spots.
-        const s = ag.rng() < 0.67 || !b.doors.length ? takeSpot(b.spots, ['work', 'guard', 'sell'], b) : null;
+        const s = outdoors || ag.rng() < 0.67 || !b.doors.length ? takeSpot(b.spots, ['work', 'guard', 'sell'], b) : null;
         if (s) return { b, door: null, spot: s, x: s.x, z: s.z, wander: 0, cx: s.x, cz: s.z };
+      }
+      if (outdoors && b.doors.length) {
+        const d = b.doors[Math.floor(ag.rng() * b.doors.length)];
+        return point(d.ax + d.nx * 2.5, d.az + d.nz * 2.5, 3);
       }
       if (b.doors.length) {
         const door = from === b && ag.inDoor ? ag.inDoor : b.doors[Math.floor(ag.rng() * b.doors.length)];
@@ -2328,6 +2341,9 @@ export class SimulationEngine {
 
   /** Where a citizen is now (simulation position). */
   public posOf(i: number): [number, number] { return [this.px[i], this.pz[i]]; }
+  /** posOf without the array (per-frame callers). */
+  public xOf(i: number): number { return this.px[i]; }
+  public zOf(i: number): number { return this.pz[i]; }
 
   /** Phase name of citizen i (debug). */
   public phaseOf(i: number): string { return PHASE_NAMES[this.agents[i].phase]; }
@@ -2337,8 +2353,27 @@ export class SimulationEngine {
    * along the unit direction (dx, dz), len m long and half wide on each side. Chats there end and
    * people standing shuffle out sideways. Returns how many are in it (the vehicle waits for them).
    */
-  public vehicleSweep(ax: number, az: number, dx: number, dz: number, len: number, half: number): number {
+  public vehicleSweep(ax: number, az: number, dx: number, dz: number, len: number, half: number, withRiders = false): number {
     let n = 0;
+    this.riderInSweep = false;
+    if (withRiders) {
+      // the player's horse (riders): in the way like a person; riding.ts reads riderAsked and
+      // stands him aside when he is not being ridden on
+      for (const v of this.riders) {
+        let hit = false;
+        for (let s = 0; s <= 2 && !hit; s++) {
+          const px = v.ax + (v.bx - v.ax) * s * 0.5, pz = v.az + (v.bz - v.az) * s * 0.5;
+          const wx = px - ax, wz = pz - az;
+          const f = wx * dx + wz * dz, l = wx * dz - wz * dx;
+          hit = f >= -v.r && f <= len + v.r && Math.abs(l) <= half + v.r;
+        }
+        if (!hit) continue;
+        n++;
+        this.riderInSweep = true;
+        const ra = this.riderAsked;
+        ra.at = this.simClock; ra.ax = ax; ra.az = az; ra.dx = dx; ra.dz = dz; ra.half = half;
+      }
+    }
     const cx = ax + dx * len * 0.5, cz = az + dz * len * 0.5, r = len * 0.5 + half;
     const g0x = Math.floor((cx - r - this.nav.minX) / NB), g1x = Math.floor((cx + r - this.nav.minX) / NB);
     const g0z = Math.floor((cz - r - this.nav.minZ) / NB), g1z = Math.floor((cz + r - this.nav.minZ) / NB);
@@ -2359,8 +2394,8 @@ export class SimulationEngine {
     return n;
   }
 
-  /** Everyone outdoors (not inside, not carried) within r m of (x, z), by index, into `out`
-   *  (the last step's neighbour grid): riding.ts steers the horse round them. */
+  /** Everyone outdoors (not inside, carried or in a scripted move) within r m of (x, z), by
+   *  index, into `out` (the last step's neighbour grid): riding.ts steers the horse round them. */
   public peopleAround(x: number, z: number, r: number, out: number[]): number[] {
     out.length = 0;
     const g0x = Math.floor((x - r - this.nav.minX) / NB), g1x = Math.floor((x + r - this.nav.minX) / NB);
@@ -2368,6 +2403,8 @@ export class SimulationEngine {
     for (let gz = Math.max(0, g0z); gz <= Math.min(this.nbH - 1, g1z); gz++) {
       for (let gx = Math.max(0, g0x); gx <= Math.min(this.nbW - 1, g1x); gx++) {
         for (let j = this.nbHead[gz * this.nbW + gx]; j >= 0; j = this.nbNext[j]) {
+          const ph = this.agents[j].phase;
+          if (ph === Phase.INSIDE || ph === Phase.CARRIED || ph === Phase.SCRIPT) continue;
           if (Math.hypot(this.px[j] - x, this.pz[j] - z) <= r) out.push(j);
         }
       }
