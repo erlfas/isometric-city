@@ -54,6 +54,8 @@ export class Remarks {
   /** The remark showing now (its id), or null. */
   get now(): string | null { return this.current; }
   get busy(): boolean { return !!this.current || this.queue.length > 0; }
+  /** The bubble's height over Jan now (px; 0 when none shows): a toast over him goes above it. */
+  get height(): number { return this.current && this.el.style.display !== 'none' ? this.h : 0; }
 
   /** Stop talking (Jan walks off, a conversation opens). Only his own remark's voice is
    *  stopped: a conversation's first line may be playing already. */

@@ -56,7 +56,9 @@ export class Toast {
     this.el.style.display = 'none';
   }
 
-  update(renderer: ThreeIsometricRenderer, dt: number): void {
+  /** `lift` (px): something else shows over Jan's head (his remark): a toast over him goes
+   *  above it instead of on it. */
+  update(renderer: ThreeIsometricRenderer, dt: number, lift = 0): void {
     if (this.held > 0) {
       this.held -= dt;
       if (this.held <= 0 && this.next) { const n = this.next; this.next = null; this.show(n.text, n.opts); }
@@ -70,7 +72,8 @@ export class Toast {
     // kept on screen when they stand near its edge (a narrow phone)
     const half = this.el.offsetWidth / 2 + 6;
     const x = Math.min(window.innerWidth - half, Math.max(half, p.x));
-    const lift = this.below ? '0%' : '-100%';
-    this.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(p.y)}px) translate(-50%, ${lift})`;
+    const up = this.below ? '0%' : '-100%';
+    const y = this.below || this.who !== this.jan ? p.y : p.y - lift;
+    this.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, ${up})`;
   }
 }

@@ -343,7 +343,7 @@ async function bootstrap() {
     try {
       applySave(saveDeps, data);
     } catch (err) {
-      console.error('[save] the saved game could not be loaded', err);
+      console.warn('[save] the saved game could not be loaded', err);
       try { sessionStorage.setItem(LOAD_FAILED_KEY, String(data.savedAt)); } catch { /* blocked */ }
       title?.close();
       location.reload();
@@ -771,8 +771,8 @@ async function bootstrap() {
     // 4. Render 2.5D Speech Bubbles and Hover Prompt on Overlay Canvas
     renderOverlayUI(overlayCtx, threeRenderer);
     card.update(threeRenderer);
-    toast.update(threeRenderer, dt);
     remarks.update(threeRenderer, dt);
+    toast.update(threeRenderer, dt, remarks.height ? remarks.height + 6 : 0); // above his remark
 
     // 5. Update HUD
     ui.updateHUD();
