@@ -86,7 +86,7 @@ interface Request {
   drops?: number;
 }
 /** Real seconds the groom spends saddling at the post. */
-const SADDLE_S = 4;
+const SADDLE_S = 3;
 /** A game request dropped this often is given up (Request.failed). */
 const MAX_DROPS = 2;
 interface Job {
@@ -356,7 +356,7 @@ export class StableCrew {
 
     const g = this.groomFor(pick.x, pick.z, !!req);
     if (g < 0) return false;
-    if (!this.sim.summon(g, pick.x, pick.z, this.sim.simClock + 1, this.task(kind, horses), 'LEADING')) return false;
+    if (!this.sim.summon(g, pick.x, pick.z, this.due(kind), this.task(kind, horses), 'LEADING')) return false;
     // far out (a horse left by the quarry): the walk there and back takes longer
     const [gx0, gz0] = this.sim.posOf(g);
     const far = hyp(gx0 - pick.x, gz0 - pick.z) + hyp(pick.x - to.x, pick.z - to.z);
@@ -426,7 +426,7 @@ export class StableCrew {
         }
         // loose ones: wait for them to come (or go up to them after a while)
         const near = j.horses.every((h) => h.held || hyp(h.x - gx, h.z - gz) < 4.5);
-        if (!near && j.t < 25) return;
+        if (!near && j.t < (j.kind === 'saddle' ? 4 : 25)) return;
         this.takeAll(j);
         break;
       }
@@ -450,7 +450,7 @@ export class StableCrew {
             j.vk++;
             const q = this.leg(j);
             sim.unsummon(g);
-            sim.summon(g, q.x, q.z, sim.simClock + 1, this.task(j.kind, j.horses), 'LEADING');
+            sim.summon(g, q.x, q.z, this.due(j.kind), this.task(j.kind, j.horses), 'LEADING');
           }
           return;
         }
@@ -514,11 +514,15 @@ export class StableCrew {
     const g = j.groom;
     const p = this.leg(j);
     this.sim.unsummon(g);
-    this.sim.summon(g, p.x, p.z, this.sim.simClock + 1, this.task(j.kind, j.horses), 'LEADING');
+    this.sim.summon(g, p.x, p.z, this.due(j.kind), this.task(j.kind, j.horses), 'LEADING');
     j.stage = 'lead'; j.t = 0;
     this.stat.led += j.horses.length;
     j.req?.onTaken?.();
   }
+
+  /** When the groom is due there: saddling for the scribe, now (he hurries: the simulation runs
+   *  people who are late); else an hour off (no hurry). */
+  private due(kind: JobKind): number { return this.sim.simClock + (kind === 'saddle' ? 0 : 1); }
 
   /** Where the groom leads them next: the next via point, else where they go. */
   private leg(j: Job): Place {
