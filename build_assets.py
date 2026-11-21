@@ -6521,9 +6521,10 @@ def build_items(mats):
         add_box(bm, 0.38, 0.0, 0.81, 0.55, 0.46, 0.2, mat_idx=PAPER)
         add_beehive_dome(bm, -0.86, 0.0, 0.71, 0.1, 0.14, segs_u=8, segs_v=2, mat_idx=PAPER)   # the feet
         add_beehive_dome(bm, 0.79, 0.0, 0.7, 0.13, 0.2, segs_u=10, segs_v=3, mat_idx=PAPER)    # the head
-        add_box(bm, 0.79, 0.0, 0.705, 0.12, 0.1, 0.01, mat_idx=INK)                # the stain under the head
+        # (only materials the town draws everywhere: the bier adds no batch to a view of the town)
+        add_box(bm, 0.79, 0.0, 0.705, 0.12, 0.1, 0.01, mat_idx=SOOT)               # the stain under the head
         for sx in (-0.15, 0.25):                                                   # the shroud's bindings
-            add_box(bm, sx, 0.0, 0.88, 0.04, 0.48, 0.02, mat_idx=CORD)
+            add_box(bm, sx, 0.0, 0.88, 0.04, 0.48, 0.02, mat_idx=DARK)
         for sx in (-1.25, 1.25):                                                   # candle stands at head and foot
             _ws_cyl(bm, (sx, 0.0, 0.0), (sx, 0.0, 0.05), 0.16, segs=6, mat=IRON)
             _ws_cyl(bm, (sx, 0.0, 0.05), (sx, 0.0, 1.15), 0.025, segs=6, mat=IRON)
