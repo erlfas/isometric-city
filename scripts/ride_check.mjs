@@ -7,12 +7,17 @@
 //      in a gate's mouth
 //   4. gait up / down (Shift / Ctrl, the HUD) and the camera's zoom (1 / 1.15 / 1.25) and the
 //      simulation's full-steering margin while he rides
-//   5. a target inside the walls: ridden to the gate and stopped short, the gate toast; riding into
-//      the gate by hand: held, the same toast; got down by the gate's hitching post: tied there
+//   5. a target inside the walls: ridden to the gate's hitching post (its tie place), the gate toast;
+//      M there (no teleport): tied at the post; riding into the gate by hand: held short of it;
+//      the gate tower ghosts while he is mounted; a building's door: stopped 2-3.5 m out, clear of
+//      the way in, and Jan walks in
 //   6. a narrow target (between houses or trees): refused with the toast
 //   7. ground-tied (grazing), remount; state() / restore() round trip mounted and dismounted
 //   8. left at compline, Jan away: a groom leads him home; the stablemaster has words and lends
-//      him again; left 6 h: fetched too; handed back in the dialogue
+//      him again; left 6 h out by the ironworks: fetched along a horse route, never inside the walls or
+//      in a gate's mouth; handed back in the dialogue and asked for again at once (saddled where met)
+//   the wagon on its road with the horse standing or ridden in its way: it waits, he steps aside
+//   a walk to a hotspot, then M: the pick-up is called off
 //   9. real clicks (desktop): click the horse to mount, Shift, a click rides there (his own
 //      hoofbeats counted), M; the phone (390x844, touch):
 //      tap the horse, the HUD's buttons (44 px), tap Jan to get down, double-tap one gait faster
@@ -214,40 +219,68 @@ const log = (k, v) => console.log(`${k}: ${JSON.stringify(v)}`);
     const L = window.__lublin, g = L.game, r = g.ride;
     r.teleport(-200, -70);
     r.setGait(1);
-    const ok = r.rideTo(-120, -70, false); // inside, by the Krakow Gate
+    const ok = r.rideTo(-120, -70, false); // inside, by the Krakow Gate: ridden to its post
     const t = window.__rc.run(120, window.__rc.arrived);
     const s = r.state(), toast = g.toast();
     const kg = g.gates.lines.find((c) => c.id === 'gate_krakow');
     const gx = (kg.ax + kg.bx) / 2, gz = (kg.az + kg.bz) / 2;
     const dist = Math.hypot(s.x - gx, s.z - gz);
-    // by hand, straight at the gate for 4 s
-    window.__rc.run(0.1);
-    r.steer(gx - s.x, gz - s.z);
+    const post = r.posts().find((p) => p.id === 'prop_hitch_gate_krakow');
+    const dPlace = Math.hypot(s.x - post.place.x, s.z - post.place.z);
+    // M where he stopped, as the toast says: tied at the post (no teleport)
+    window.__rc.run(0.3);
+    const down = g.ride.key('KeyM', 'm');
+    window.__rc.run(6, (st) => st.status === 'left' && false);
+    const tied = r.state();
+    const toast2 = g.toast();
+    const ghost = window.__lublin.renderer.ghostGates;
+    // up again and by hand straight at the gate for 4 s: held short of it
+    r.mount();
+    const up = window.__rc.run(30, (st) => st.status === 'mounted');
+    const ghostUp = window.__lublin.renderer.ghostGates;
+    const s2 = r.state();
+    r.steer(gx - s2.x, gz - s2.z);
     let minD = 99;
     window.__rc.run(4, (st) => { minD = Math.min(minD, Math.hypot(st.x - gx, st.z - gz)); return false; });
     r.steer(0, 0);
     window.__rc.run(1);
     const held = r.state();
-    // get down by the post
-    const post = r.posts().find((p) => p.id === 'prop_hitch_gate_krakow');
-    r.teleport(post.place.x + 0.6, post.place.z + 0.6);
-    window.__rc.run(0.5);
-    const down = r.dismount();
-    window.__rc.run(6, (st) => st.status === 'left' && st.tiedTo && Math.abs(st.v) < 0.01 && false);
-    const tied = r.state();
-    const toast2 = g.toast();
-    return { ok, secs: t, at: [s.x, s.z], dist: +dist.toFixed(1), town: r.rideable(s.x, s.z).town, toast, minD: +minD.toFixed(2), heldTown: r.rideable(held.x, held.z).town,
-      down, tiedTo: tied.tiedTo, act: tied.act, toast2, horse: tied.horseAt };
+    return { ok, secs: t, at: [s.x, s.z], dist: +dist.toFixed(1), dPlace: +dPlace.toFixed(2), town: r.rideable(s.x, s.z).town, toast, minD: +minD.toFixed(2),
+      heldTown: r.rideable(held.x, held.z).town, down, tiedTo: tied.tiedTo, act: tied.act, toast2, horse: tied.horseAt, up, ghost, ghostUp };
   });
   log('gate', gate);
-  if (!gate.ok || gate.secs < 0 || gate.dist > 14 || gate.town || gate.toast !== T['ride.gate.post.keys'] || gate.minD < 5.0 || gate.heldTown
-    || !gate.down || gate.tiedTo !== 'prop_hitch_gate_krakow' || gate.toast2 !== T['ride.tied.post']) fail('gate');
+  if (!gate.ok || gate.secs < 0 || gate.dist > 14 || gate.dPlace > 1 || gate.town || gate.toast !== T['ride.gate.post.keys'] || gate.minD < 5.0 || gate.heldTown
+    || !gate.down || gate.tiedTo !== 'prop_hitch_gate_krakow' || gate.toast2 !== T['ride.tied.post'] || gate.up < 0 || gate.ghost || !gate.ghostUp) fail('gate');
+  await clean('gate');
+
+  // 5b. a building's door: he stops 2-3.5 m out and clear of the way in; Jan walks in
+  const door = await page.evaluate(() => {
+    const g = window.__lublin.game, r = g.ride;
+    r.teleport(-250, 140);
+    const q = r.rideToBuilding(-262, 148);
+    const t = window.__rc.run(60, (st) => st.status === 'left');
+    const s = r.state(), d = q.door;
+    const out = Math.hypot(s.x - d.x, s.z - d.z);
+    // distance from the way in (sill to a metre past the approach point)
+    const ex = d.ax + d.nx, ez = d.az + d.nz, sx = ex - d.x, sz = ez - d.z, l2 = sx * sx + sz * sz;
+    const k = Math.max(0, Math.min(1, ((s.x - d.x) * sx + (s.z - d.z) * sz) / l2));
+    const way = Math.hypot(s.x - d.x - sx * k, s.z - d.z - sz * k);
+    const inT = window.__rc.run(30, () => g.jan().phase === 'INSIDE');
+    // out again and up
+    g.walkTo(s.x + 3, s.z + 3);
+    window.__rc.run(30, () => g.jan().phase === 'IDLE');
+    r.mount();
+    const up = window.__rc.run(40, (st) => st.status === 'mounted');
+    return { ok: q.ok, b: q.b, t, out: +out.toFixed(2), way: +way.toFixed(2), inT, up };
+  });
+  log('door', door);
+  if (!door.ok || door.t < 0 || door.out < 2 || door.out > 4.5 || door.way < 1.9 || door.inT < 0 || door.up < 0) fail('door');
   if (shots) {
     await page.evaluate(() => { const L = window.__lublin; L.renderer.recentre(); });
     await frames(30);
-    await shot('ride_tied_post.png');
+    await shot('ride_door.png');
   }
-  await clean('gate');
+  await clean('door');
 
   // remount at the post, then 6. a narrow target, 7. ground-tie and save / restore
   const rest = await page.evaluate(() => {
@@ -283,10 +316,16 @@ const log = (k, v) => console.log(`${k}: ${JSON.stringify(v)}`);
     const saveRide = r.save();
     r.restore({ lent: false, mounted: false, x: 0, z: 0, heading: 0 });
     const inStable = r.state().status, janAfter = g.jan().phase;
+    // a bad save: lent, standing inside the walls (no rideable ground near): back in the stable
+    r.restore({ lent: true, mounted: false, x: 0, z: 0, heading: 0 });
+    const badSave = r.state().status;
+    // how long he stood alone survives the save
+    r.restore({ ...saveLeft, leftH: 2.5 });
+    const aged = r.save();
     r.restore(saveRide);
     const saveRide2 = r.save(), j = g.jan();
     return { tm, narrow, nOk, nToast, groundTied: { tiedTo: gt.tiedTo, act: gt.act, toast: gToast }, saveLeft, saveLeft2, tm2, saveRide, saveRide2,
-      inStable, janAfter, restoredPhase: j.phase, restoredPose: j.pose, status: r.state().status };
+      inStable, janAfter, restoredPhase: j.phase, restoredPose: j.pose, status: r.state().status, badSave, agedLeftH: aged.leftH };
   });
   log('narrow / ground-tie / save', rest);
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -296,6 +335,7 @@ const log = (k, v) => console.log(`${k}: ${JSON.stringify(v)}`);
   if (!same(rest.saveLeft, rest.saveLeft2) || rest.saveLeft.mounted || !rest.saveLeft.lent) fail('save round trip (dismounted)');
   if (!same(rest.saveRide, rest.saveRide2) || !rest.saveRide.mounted || rest.restoredPhase !== 'CARRIED' || rest.restoredPose !== 'ride'
     || rest.inStable !== 'stable' || rest.janAfter === 'CARRIED' || rest.status !== 'mounted') fail('save round trip (mounted)');
+  if (rest.badSave !== 'stable' || Math.abs(rest.agedLeftH - 2.5) > 0.05) fail('restore: bad place / leftH');
 
   // 8. left at compline: fetched home; the stablemaster lends him again; left 6 h; handed back
   const fetch = await page.evaluate((fetchedText) => {
@@ -334,16 +374,22 @@ const log = (k, v) => console.log(`${k}: ${JSON.stringify(v)}`);
     // left 6 h by day: fetched too
     r.mount();
     window.__rc.run(60, (s) => s.status === 'mounted');
-    r.teleport(-215, 165);
+    // ... out by the ironworks, far beyond the Krakow suburb: the groom leads him home round
+    // the walls (a horse route), never inside them nor through a gate's mouth
+    r.teleport(200, -125);
     r.dismount();
     window.__rc.run(4);
-    const s1 = r.state();
-    g.walkTo(s1.x + 25, s1.z - 10);
-    window.__rc.run(30, () => g.jan().phase === 'IDLE');
+    g.teleport(-240, 110);
     r.age(6.2);
     window.__rc.run(1);
     out.sixHours = r.state().status;
-    out.sixHome = window.__rc.run(600, (s) => s.status === 'stable');
+    const path = { n: 0, town: 0, gate: 0 };
+    out.sixHome = window.__rc.run(1500, (s) => {
+      if (s.horseAt) { const q = r.rideable(s.horseAt.x, s.horseAt.z); path.n++; if (q.town) path.town++; if (q.gate >= 0) path.gate++; }
+      return s.status === 'stable';
+    });
+    out.sixPath = path;
+    out.sixWhy = { fetched: r.state().fetched, why: r.state().fetchedWhy, var: g.storyVar('horse_fetched') };
     // lent again and handed back in the dialogue (horse_state "out": the return choice)
     r.give(false);
     for (const hr of [10, 13, 14, 16, 8]) { sim.setTime(hr); window.__rc.run(4); if (!g.availability(sm.id)) break; }
@@ -357,19 +403,62 @@ const log = (k, v) => console.log(`${k}: ${JSON.stringify(v)}`);
     if (ret) g.choose(ret.n);
     guard = 0;
     while (g.dialogue().state === 'open' && guard++ < 20) g.advance(true);
-    out.giveBack = { offered, status: r.state().status, home: window.__rc.run(600, (s) => s.status === 'stable'), fetched: r.state().fetched,
-      var: g.storyVar('horse_state') };
+    out.giveBack = { offered, status: r.state().status, var: g.storyVar('horse_state'), fetched: r.state().fetched };
+    // ... and asked for again at once, while the groom is still bringing him in
+    g.talk('stablemaster', true);
+    guard = 0;
+    while (g.dialogue().state === 'open' && !g.dialogue().choices.length && guard++ < 10) g.advance(true);
+    const offered2 = g.dialogue().choices.map((q) => q.id);
+    const lend2 = g.dialogue().choices.find((q) => q.id === 'choice.stable.lend');
+    if (lend2) g.choose(lend2.n);
+    guard = 0;
+    while (g.dialogue().state === 'open' && guard++ < 20) g.advance(true);
+    out.relend = { offered: offered2, hist: g.dialogue().history.filter((h) => h === 'stable.master.returning.01'), status: r.state().status,
+      ready: window.__rc.run(400, (s) => s.status === 'ready') };
     return out;
-  }, T['ride.fetched']);
+  }, T['ride.fetched.dark']);
   log('fetch', fetch);
-  if (fetch.secs < 0 || !fetch.led || !fetch.fetched || fetch.var !== 'fetched' || fetch.toast !== T['ride.fetched'] || fetch.crew < 1) fail('fetched at compline');
+  if (fetch.secs < 0 || !fetch.led || !fetch.fetched || fetch.var !== 'fetched' || fetch.toast !== T['ride.fetched.dark'] || fetch.crew < 1) fail('fetched at compline');
   if (!fetch.again.hist.includes('stable.master.fetched.01') || fetch.again.status !== 'saddling' || fetch.ready < 0) fail('lent again after the fetch');
-  if (fetch.sixHours !== 'fetching' || fetch.sixHome < 0) fail('fetched after 6 h');
-  if (!fetch.giveBack.offered.includes('choice.stable.return') || fetch.giveBack.status !== 'fetching' || fetch.giveBack.home < 0
-    || fetch.giveBack.fetched || fetch.giveBack.var !== 'stable') fail('handed back');
+  if (fetch.sixHours !== 'fetching' || fetch.sixHome < 0 || fetch.sixWhy.why !== 'long' || fetch.sixWhy.var !== 'long') fail('fetched after 6 h');
+  if (!fetch.sixPath.n || fetch.sixPath.town || fetch.sixPath.gate) fail(`fetched from the ironworks through the walls or a gate (${JSON.stringify(fetch.sixPath)})`);
+  if (!fetch.giveBack.offered.includes('choice.stable.return') || fetch.giveBack.status !== 'fetching' || fetch.giveBack.fetched
+    || fetch.giveBack.var !== 'returning') fail('handed back');
+  if (!fetch.relend.offered.includes('choice.stable.lend') || !fetch.relend.hist.length || fetch.relend.status !== 'saddling' || fetch.relend.ready < 0) fail('lent again while returning');
   await clean('fetch');
   if (failed()) fail('page errors');
   for (const p of problems) if (!p.includes('(ignored)')) console.log(`  page: ${p}`);
+  await browser.close();
+}
+
+// ------------------------------------------------------------------ the wagon on its road
+// the horse standing (ground-tied) and ridden (stopped) in the wagon's way: the wagon waits,
+// he steps aside, they never overlap
+{
+  const { browser, page, failed } = await openPage(url, 'hour=10&ride=mounted&wagon=run', { width: 1280, height: 800 });
+  const res = await page.evaluate(() => {
+    const L = window.__lublin, W = L.wagon, r = L.game.ride, g = L.game;
+    const out = [];
+    for (const how of ['standing', 'mounted']) {
+      if (how === 'mounted' && r.state().status !== 'mounted') { r.mount(); r.step(30, (s) => s.status === 'mounted'); }
+      r.step(how === 'standing' ? 20 : 4);
+      const a = W.stats(); r.step(1); const b = W.stats();
+      const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz) || 1;
+      let put = null;
+      for (const ahead of [18, 22, 26, 14]) { const x = b.x + dx / d * ahead, z = b.z + dz / d * ahead; if (r.rideable(x, z).ok && r.teleport(x, z)) { put = { x, z }; break; } }
+      if (!put) { out.push({ how, put }); continue; }
+      if (how === 'standing') { r.dismount(); r.step(3, (s) => s.status === 'left'); g.teleport(put.x + 20, put.z + 20); }
+      let minD = 99;
+      const b0 = W.stats().blockedS;
+      r.step(40, (s) => { const p = W.stats(); minD = Math.min(minD, Math.hypot(p.x - s.x, p.z - s.z)); return false; });
+      const e = r.state();
+      out.push({ how, put, minD: +minD.toFixed(2), waited: +(W.stats().blockedS - b0).toFixed(1), moved: +Math.hypot(e.x - put.x, e.z - put.z).toFixed(1), off: e.offMap });
+    }
+    return out;
+  });
+  log('wagon', res);
+  if (res.some((w) => !w.put || w.minD < 2 || w.moved < 1 || w.off)) fail('the wagon and the horse');
+  if (failed()) fail('page errors (wagon)');
   await browser.close();
 }
 
@@ -411,8 +500,20 @@ const log = (k, v) => console.log(`${k}: ${JSON.stringify(v)}`);
   for (let k = 0; k < 20 && (await st()).status !== 'left'; k++) await page.waitForTimeout(200);
   const down = await st();
   const hud2 = await page.evaluate(() => window.__lublin.game.ride.hud());
-  const out = { s1, mounted: s, hud0: { shown: hud0.shown, gait: hud0.gait }, hud1: { gait: hud1.gait }, route: riding.route > 0, hoofs, down: down.status, hud2: hud2.shown };
+  // a pick-up on the way (walking to a hotspot), then M: the walk is called off, no reach, nothing in hand
+  const pick = await page.evaluate(() => {
+    const g = window.__lublin.game, r = g.ride;
+    const h = g.items().hotspots.find((q) => q.active && !q.taken);
+    const started = h ? g.pickUp(h.id) : false;
+    const before = g.items().action;
+    const m = r.key('KeyM', 'm');
+    const after = g.items();
+    const t = r.step(40, (st) => st.status === 'mounted');
+    return { hotspot: h?.id, started, before: before?.phase ?? null, m, action: after.action, held: after.held, gesture: g.items().janGesture, t };
+  });
+  const out = { s1, mounted: s, hud0: { shown: hud0.shown, gait: hud0.gait }, hud1: { gait: hud1.gait }, route: riding.route > 0, hoofs, down: down.status, hud2: hud2.shown, pick };
   log('desktop clicks', out);
+  if (!pick.started || !pick.before || !pick.m || pick.action || pick.held || pick.t < 0) fail('a pick-up called off by M');
   if (!['approach', 'mounting'].includes(s1) || s !== 'mounted' || !hud0.shown || hud0.gait !== T['ride.gait.walk'] || hud1.gait !== T['ride.gait.trot']
     || !out.route || hoofs < 8 || down.status !== 'left' || hud2.shown) fail('desktop clicks');
   if (failed()) fail('page errors (desktop clicks)');
