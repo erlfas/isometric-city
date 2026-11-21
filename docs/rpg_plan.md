@@ -69,12 +69,12 @@ Other dialogue decisions:
 - The stable's horses and crew are ambient: they give only the generic replies, except the stablemaster (below). The `follow=wagon` hash stays as a developer hash.
 
 **Riding (as built, stable plan M6, 2026-11-20; `src/game/riding.ts`).**
-- The stablemaster, Dobiesław Ruś, is a story speaker (`story/stablemaster.ink`, knot `stablemaster`): he lends the council's grey palfrey Siwek free (Ink `horse("lend")`; a groom saddles him at the yard post) and takes him back (`horse("return")`). Ink reads `horse_state` ("stable", "saddling", "out", "fetched").
-- A horse never passes a town gate, day or night: a ride to a point inside the walls stops short at the gate with a toast to get down and tie him at the gate's hitching post. The wicket question does not arise.
+- The stablemaster, Dobiesław Ruś, is a story speaker (`story/stablemaster.ink`, knot `stablemaster`): he lends the council's grey palfrey Siwek free (Ink `horse("lend")`; a groom saddles him at the yard post) and takes him back (`horse("return")`). Ink reads `horse_state` ("stable", "saddling", "out", "fetched", "returning": a groom is still bringing him in, and he can be lent again at once) and `horse_fetched` ("dark" or "long": why he was last fetched). He keeps to the yard while he works (stable-crew.ts `workOutdoors`).
+- A horse never passes a town gate, day or night: a ride to a point inside the walls ends at the gate's hitching post (M there ties him), with a toast; a groom fetching him leads him along a horse route outside the walls. The wicket question does not arise.
 - Talk from the saddle: the card's Talk gets Jan down first, then he walks up. Items in town are out of a horse's reach anyway.
-- Left at compline (Jan away) or for 6 sim hours, a groom leads him home; Jan must ask the stablemaster again (who has a word about it).
+- Left alone (Jan away) an hour into the curfew or for 6 sim hours, a groom leads him home (a toast when the gates shut while he is out); Jan must ask the stablemaster again, who says which it was. Riding to a door stops him 2-3 m out and to one side; Jan walks in.
 - Keys: M gets up / down (D steers, so it could not), Shift / Ctrl change the gait; the phone has a riding bar.
-- Save (M4): `riding.state()` / `restore(s)` give the slot's `horse: { lent, mounted, x, z, heading, tiedTo?, fetched? }`; not wired yet.
+- Save (M4): `riding.state()` / `restore(s)` give the slot's `horse: { lent, mounted, x, z, heading, tiedTo?, fetched?, fetchedWhy?, leftH? }` (restore snaps him to rideable ground and puts Jan in the saddle only from out of doors); not wired yet.
 
 ### Defaults taken in this plan (change if wrong)
 
