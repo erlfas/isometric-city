@@ -49,7 +49,10 @@ import { roomCentre } from './engine/interiors';
  *         give(item), teleport(x,z), hotspotScreen(id), hotspotStand(id), tileScreen(item),
  *         satchelButton(), hotspotPlacements(id), setFlag(name) (scripts/items_check.mjs)
  *   #opening                        play the new game's opening (E1 at the wagon) even with
- *                                    other parameters; any other hash skips it (M1's start)
+ *                                    other parameters (no title screen, no saves); any other hash
+ *                                    skips it and the title screen (M1's start, never saved)
+ *   #title                          the title screen (as with no hash): Continue / New game, saving on
+ *         journal, save, sleep, title(), clock() (M4, scripts/save_check.mjs)
  *   audio.debugState(): context state, music, crowd level, audible workshops
  * Read any of it from a script: node scripts/probe.mjs "<hash>" "__lublin.stats()"
  * `ready` turns true after the first frame with the scene populated.
