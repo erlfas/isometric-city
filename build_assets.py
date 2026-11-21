@@ -6273,8 +6273,9 @@ def build_items(mats):
         mats["pottery_terracotta"], # 19
         mats["birch_bark"],         # 20 bright silver (coins)
         mats["dung"],               # 21 dark worn leather
+        create_mat("FurnaceClay", (0.34, 0.20, 0.11), roughness=0.9),  # 22 fresh-dug earth (the ironworks' clay)
     ]
-    PAPER, WAX, DARK, PLANK, IRON, STEEL, GOLD, LEATHER, CORD, HORN, GLASS, BREAD, SCARLET, LEAD, BEAD, CANDLE, SOOT, STAINED, INK, CLAY, SILVER, OLDLEATHER = range(22)
+    PAPER, WAX, DARK, PLANK, IRON, STEEL, GOLD, LEATHER, CORD, HORN, GLASS, BREAD, SCARLET, LEAD, BEAD, CANDLE, SOOT, STAINED, INK, CLAY, SILVER, OLDLEATHER, EARTH = range(23)
     V = Vector
 
     def ring(bm, c, r, tube, axis=(0, 0, 1), segs=12, mat=IRON):
@@ -6504,12 +6505,46 @@ def build_items(mats):
             add_box(bm, -0.11, 0.1 - k * 0.04, 0.0335, 0.16, 0.004, 0.001, mat_idx=INK)
             add_box(bm, 0.12, 0.1 - k * 0.04, 0.0335, 0.14, 0.004, 0.001, mat_idx=INK)
 
+    # ---- the story's places (RPG M5): the body laid out before the Fara, the grave ----
+    def spot_bier(bm):  # a bier on two trestles before the church: the shrouded body, a black pall, two candles
+        for sx in (-0.75, 0.75):                                                   # trestles
+            for sy in (-0.28, 0.28):
+                add_timber_beam(bm, V((sx - 0.12, sy, 0.0)), V((sx, sy, 0.62)), width=0.06, depth=0.06, mat_idx=DARK)
+                add_timber_beam(bm, V((sx + 0.12, sy, 0.0)), V((sx, sy, 0.62)), width=0.06, depth=0.06, mat_idx=DARK)
+            add_box(bm, sx, 0.0, 0.6, 0.12, 0.7, 0.06, mat_idx=DARK)
+        add_box(bm, 0.0, 0.0, 0.66, 2.0, 0.72, 0.05, mat_idx=PLANK)                # the boards
+        add_box(bm, 0.0, 0.0, 0.69, 2.06, 0.8, 0.02, mat_idx=SOOT)                 # the pall's edge
+        for sy in (-0.39, 0.39):                                                   # the pall hanging down
+            add_box(bm, 0.0, sy, 0.6, 1.9, 0.015, 0.16, mat_idx=SOOT)
+        # the shrouded body: legs, body, shoulders, the head; a dark stain at the back of the head
+        add_box(bm, -0.35, 0.0, 0.79, 0.95, 0.34, 0.16, mat_idx=PAPER)
+        add_box(bm, 0.38, 0.0, 0.81, 0.55, 0.46, 0.2, mat_idx=PAPER)
+        add_beehive_dome(bm, -0.86, 0.0, 0.71, 0.1, 0.14, segs_u=8, segs_v=2, mat_idx=PAPER)   # the feet
+        add_beehive_dome(bm, 0.79, 0.0, 0.7, 0.13, 0.2, segs_u=10, segs_v=3, mat_idx=PAPER)    # the head
+        add_box(bm, 0.79, 0.0, 0.705, 0.12, 0.1, 0.01, mat_idx=INK)                # the stain under the head
+        for sx in (-0.15, 0.25):                                                   # the shroud's bindings
+            add_box(bm, sx, 0.0, 0.88, 0.04, 0.48, 0.02, mat_idx=CORD)
+        for sx in (-1.25, 1.25):                                                   # candle stands at head and foot
+            _ws_cyl(bm, (sx, 0.0, 0.0), (sx, 0.0, 0.05), 0.16, segs=6, mat=IRON)
+            _ws_cyl(bm, (sx, 0.0, 0.05), (sx, 0.0, 1.15), 0.025, segs=6, mat=IRON)
+            _ws_cyl(bm, (sx, 0.0, 1.15), (sx, 0.0, 1.18), 0.08, segs=8, mat=IRON)
+            _ws_cyl(bm, (sx, 0.0, 1.18), (sx, 0.0, 1.45), 0.035, segs=8, mat=CANDLE)
+            add_box(bm, sx, 0.0, 1.47, 0.006, 0.006, 0.03, mat_idx=SOOT)
+
+    def spot_grave(bm):  # a fresh grave: a mound of earth, a plain wooden cross at the head
+        add_box(bm, 0.0, 0.0, 0.06, 2.0, 0.95, 0.12, mat_idx=EARTH)
+        add_beehive_dome(bm, 0.0, 0.0, 0.1, 0.42, 0.22, segs_u=10, segs_v=3, mat_idx=EARTH)
+        add_box(bm, -0.55, 0.0, 0.16, 0.7, 0.8, 0.14, mat_idx=EARTH)
+        add_box(bm, 0.55, 0.0, 0.16, 0.7, 0.8, 0.14, mat_idx=EARTH)
+        add_box(bm, 1.08, 0.0, 0.5, 0.07, 0.07, 1.0, mat_idx=DARK)                 # the cross
+        add_box(bm, 1.08, 0.0, 0.78, 0.06, 0.48, 0.07, mat_idx=DARK)
+
     makers = [("item_I1", i1), ("item_I2", i2), ("item_I3", i3), ("item_I4", i4), ("item_I5", i5),
               ("item_I6", i6), ("item_I7", i7), ("item_I8", i8), ("item_I9", i9), ("item_I10", i10),
               ("item_I11", i11), ("item_I12", i12), ("item_I13", i13), ("item_I14", i14), ("item_I15", i15),
               ("item_I16", i16), ("item_I17", i17), ("item_I18", i18),
               ("spot_desk", spot_desk), ("spot_chest", spot_chest), ("spot_chest_open", spot_chest_open),
-              ("spot_register", spot_register)]
+              ("spot_register", spot_register), ("spot_bier", spot_bier), ("spot_grave", spot_grave)]
     objs = []
     for name, make in makers:
         bm = bmesh.new()

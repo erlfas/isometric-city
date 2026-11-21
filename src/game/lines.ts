@@ -23,6 +23,25 @@ export interface Speaker {
   voiceId?: string;
   /** Ambient speakers cast for either sex: a voice per variant (voice_export writes both). */
   variants?: { m?: { voiceId: string }; f?: { voiceId: string } };
+  /** The story cast (M5, src/game/cast.ts): which plan citizen plays them, and how they look. */
+  cast?: CastSpec;
+}
+
+/** speakers.json `cast`: the plan citizen (by id; else the first matching `trade` / `work`),
+ *  what the story changes about them, and their fixed look (citizen-crowd.ts look). */
+export interface CastSpec {
+  citizen?: string;
+  /** Fallback when the id is not in the plan: the first citizen of this trade (and workplace). */
+  trade?: string; work?: string;
+  /** The trade shown on the card (else speakers.json `trade`). */
+  shown?: string;
+  /** Where they work now (a parcel or landmark id), if not the plan's. */
+  workAt?: string;
+  /** What their work is called (the schedule's WORKING task), with workAt. */
+  task?: string;
+  /** A guard's watch: day or night, and the gate. */
+  watch?: { role: 'guard_day' | 'guard_night'; gate: string | null };
+  look: { kit: string; choices?: Record<string, string>; colors?: Record<string, string> };
 }
 
 /** Reading time (ms) for an unvoiced line paced on its own: a pause, then a little per character. */

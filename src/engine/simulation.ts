@@ -374,6 +374,8 @@ export class SimulationEngine {
   private force = { x: 0, z: 0 };
   /** Called to the wagon (summon): their 'travel' activity stands until unsummoned or carried. */
   private summoned = new Set<number>();
+  /** The story's routine overrides (override): the activity each overridden citizen keeps. */
+  private overrides = new Map<number, Activity>();
 
   /** Footbridges over the river: walkers on a deck are lifted to it (groundAt). */
   private crossings: RiverCrossing[] = [];
@@ -1007,7 +1009,10 @@ export class SimulationEngine {
         ag.c.activityAnim = 'idle';
         continue;
       }
-      const act = this.life.decide(i, ag.c, null, this.world, ag.rng);
+      // The story's override (events.ts) is where it is, while it lasts.
+      const ov = this.overrides.get(i);
+      if (ov && this.clock >= ov.until) this.overrides.delete(i);
+      const act = ov && this.clock < ov.until ? ov : this.life.decide(i, ag.c, null, this.world, ag.rng);
       // Errands and services in progress are not seated: rest at home instead.
       if (act.kind === 'bread' || act.kind === 'water' || act.kind === 'errand') {
         this.life.release(i);
@@ -1043,6 +1048,15 @@ export class SimulationEngine {
     if (ag.phase === Phase.CARRIED) return;
     life.tick(i, this.clock, this.simTimeHours, ag.act, ag.there && ag.phase !== Phase.TALK, ag.c);
     if (ag.phase === Phase.TALK || this.summoned.has(i)) return;
+    const ov = this.overrides.get(i);
+    if (ov) {
+      // the story's place for it: kept until its time, then its day again
+      if (this.clock >= ov.until) this.clearOverride(i);
+      else {
+        if (ag.act !== ov) { ag.act = ov; this.begin(i, ov); }
+        return;
+      }
+    }
     if (ag.phase === Phase.IDLE || ag.phase === Phase.WALK) this.maybeTalk(i, ag);
     if ((ag.phase as Phase) === Phase.TALK) return;
     const cur = ag.act;
@@ -2173,6 +2187,7 @@ export class SimulationEngine {
   /** Free to stop for a chat: not late, not walking with someone, not on a fixed errand. */
   private chatty(ag: Agent, i: number): boolean {
     if (ag.running || ag.lead >= 0 || ag.followers > 0 || ag.svc || this.clock < ag.nextTalk) return false;
+    if (this.overrides.has(i)) return false; // the story has it somewhere to be
     if (ag.phase !== Phase.IDLE && ag.phase !== Phase.WALK) return false;
     const a = ag.act;
     if (!a || (isFinite(a.due) && a.due - this.clock < 0.4) || a.kind === 'drop') return false;
@@ -2386,6 +2401,84 @@ export class SimulationEngine {
 
   /** Called somewhere (summon) and not let go yet: the wagon's, a groom's errand, the story's. */
   public isSummoned(i: number): boolean { return this.summoned.has(i); }
+
+  // ---------------------------------------------------------------- story overrides (RPG M5)
+
+  /**
+   * The story takes citizen i out of its day (src/game/events.ts): it goes to `location` (a
+   * parcel or landmark id: indoors, on a slot for `state`; or 'pt:x,z', a point out of doors)
+   * and stays there until the clock reaches `until`, then plans its day again. On top of
+   * life.ts: the planner is not asked meanwhile, no acquaintance stops it to chat. A summon
+   * (a conversation, the wagon) still goes first and the override takes over again after it.
+   * A clock jump (setTime, a save loaded) seats it at the override's place, not its day's.
+   * Calling it again with the same place and state only moves `until`.
+   */
+  public override(i: number, location: string, state: string, task: string, until: number, due = Infinity): void {
+    const ag = this.agents[i];
+    if (!ag || ag.c.controlled) return;
+    const cur = this.overrides.get(i);
+    if (cur && cur.location === location && cur.state === state) { cur.until = until; cur.task = task; return; }
+    const act: Activity = { kind: 'travel', state, location, task, until, due, fixed: true };
+    this.overrides.set(i, act);
+    this.endChat(i);
+    if (ag.phase === Phase.CARRIED || this.summoned.has(i)) return; // taken up after
+    if (ag.act && (ag.act.kind === 'bread' || ag.act.kind === 'water') && !this.life.minds[i].carrying) this.life.release(i);
+    ag.act = act;
+    this.begin(i, act);
+  }
+
+  /** The override ended (the event is over): back to its day now. */
+  public clearOverride(i: number): void {
+    const act = this.overrides.get(i);
+    if (!act) return;
+    this.overrides.delete(i);
+    const ag = this.agents[i];
+    if (ag.act === act) { ag.act = null; ag.nextThink = this.clock; }
+  }
+
+  public overrideOf(i: number): Readonly<Activity> | null { return this.overrides.get(i) ?? null; }
+
+  /** At the override's place now (standing at its point, on its spot, or indoors there). */
+  public atOverride(i: number): boolean {
+    const act = this.overrides.get(i), ag = this.agents[i];
+    return !!act && ag.act === act && ag.there && !this.summoned.has(i)
+      && (ag.phase === Phase.IDLE || ag.phase === Phase.SPOT || (ag.phase === Phase.INSIDE && !ag.inPts && !ag.inExit));
+  }
+
+  /** Every override (saves: the events re-derive them; checks). */
+  public overrideList(): { i: number; location: string; state: string; until: number }[] {
+    return [...this.overrides].map(([i, a]) => ({ i, location: a.location, state: a.state, until: a.until }));
+  }
+
+  /** Estimated walk (sim hours) from where citizen i is to a location (the planner's estimate). */
+  public travelHours(i: number, location: string): number { return this.leadHours(i, location); }
+
+  /** Put an overridden citizen at its override's place at once (an event found under way when
+   *  the clock jumped, or a save loaded): no walk. */
+  public seatOverride(i: number): void {
+    const act = this.overrides.get(i), ag = this.agents[i];
+    if (!act || !ag || ag.phase === Phase.CARRIED || this.summoned.has(i)) return;
+    this.endChat(i);
+    this.dropPair(i);
+    if (ag.heldSpot) { ag.heldSpot.taken--; ag.heldSpot = null; }
+    if (ag.slot) { ag.slot.taken--; ag.slot = null; }
+    this.releaseDoor(i);
+    this.leaveService(i);
+    ag.inB = null; ag.inDoor = null; ag.inPts = null; ag.inExit = false; ag.pts = null; ag.queued = false;
+    ag.gate = null; ag.qDoor = null;
+    ag.running = false; ag.stuck = 0; ag.ghost = 0;
+    this.vx[i] = 0; this.vz[i] = 0;
+    this.clearPose(ag.c);
+    ag.act = act;
+    ag.c.state = act.state;
+    ag.c.currentTask = act.task;
+    const d = this.destFor(ag, act, null);
+    ag.dest = d;
+    ag.there = true;
+    if (d.spot) { this.place(i, d.spot.x, d.spot.y, d.spot.z); this.arriveSpot(ag, d.spot); }
+    else if (d.door && d.b) this.goInside(i, d.b, d.door, true);
+    else { this.place(i, d.x, this.groundAt(d.x, d.z), d.z); this.setPhase(ag, Phase.IDLE); ag.c.activityAnim = 'idle'; }
+  }
 
   /** A summoned citizen standing at its point, ready to board. */
   public waiting(i: number): boolean {

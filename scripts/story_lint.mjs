@@ -211,6 +211,11 @@ const inkSrc = fs.readdirSync(STORY_DIR).filter((n) => n.endsWith('.ink'))
   .map((n) => [n, fs.readFileSync(path.join(STORY_DIR, n), 'utf8').replace(/\/\/.*$/gm, '')]);
 const flagsSet = new Set();
 for (const [, src] of inkSrc) for (const m of src.matchAll(/\bset_flag\(\s*"([^"]+)"\s*\)/g)) flagsSet.add(m[1]);
+// ... and those the game's events set (src/game/events.ts: setFlag('x'), M5)
+{
+  const ev = fs.readFileSync(path.join(ROOT, 'src', 'game', 'events.ts'), 'utf8');
+  for (const m of ev.matchAll(/\bsetFlag\(\s*'([a-z0-9_.]+)'\s*\)/g)) flagsSet.add(m[1]);
+}
 const gameFlag = (f) => /^taken\.[a-z0-9_]+$/.test(f);
 const flagRef = (f, where) => {
   if (typeof f !== 'string' || !f) { bad(`${where}: a flag must be a name`); return; }

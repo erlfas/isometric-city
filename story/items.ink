@@ -55,6 +55,14 @@ VAR shown = ""
     jan.examine.register.03
     ~ add_clue("C1")
     jan.examine.register.04
+// the body on its bier before the Fara (days 1-2, until the funeral: M5)
+- target == "body":
+    jan.examine.body.01
+    jan.examine.body.02
+    ~ add_clue("C3")
+    jan.examine.body.03
+- target == "grave_holy": jan.examine.grave.holy.01
+- target == "grave_wall": jan.examine.grave.wall.01
 - else: jan.examine.default.01
 }
 -> DONE

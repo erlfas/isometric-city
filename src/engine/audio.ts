@@ -246,6 +246,18 @@ export class Soundscape {
     });
   }
 
+  /** A knell on the parish's great bell (the story's events, src/game/events.ts): `strokes`
+   *  slow strokes, the funeral's or the council's call. */
+  public knell(strokes: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.bells || ctx.state !== 'running') return;
+    void this.bells.then((b) => {
+      const t0 = ctx.currentTime + 0.1;
+      for (let i = 0; i < strokes; i++) this.strike(b.tenor, this.parish, t0 + i * 4.2 + rand(-0.05, 0.05), 0.9);
+      this.duck(t0 + strokes * 4.2 + 3);
+    });
+  }
+
   /** Herald's horn for a fair proclamation (sim.onEventTriggered). */
   public herald(): void {
     const ctx = this.ctx;

@@ -46,6 +46,8 @@ import { Sleep } from './game/sleep';
 import { TitleScreen } from './game/ui/title-screen';
 import { fill } from './game/inventory';
 import { L } from './game/lines';
+import { Cast } from './game/cast';
+import { StoryEvents } from './game/events';
 import type { GameDebug } from './debug-hooks';
 
 async function bootstrap() {
@@ -116,6 +118,10 @@ async function bootstrap() {
   const sim = new SimulationEngine(plan, spatialGrid, nav, buildings);
   // Market spots where a hotspot prop now stands (Jan's desk in the town hall's arcade).
   for (const h of itemsData.hotspots) if (h.withdraw) sim.withdrawMarketSpots(h.at[0], h.at[2], h.withdraw);
+  // The story cast (M5, src/game/cast.ts): plan citizens renamed and dressed as the case's
+  // people, before the town is seated (Sędziwój's night watch) and the crowd builds its looks.
+  const cast = new Cast(sim, lines, story);
+  cast.apply();
   // Day 1 begins at matins, Jan on the Kraków road outside the gate.
   sim.setTime(5);
   const player = new Player(sim, threeRenderer);
@@ -279,10 +285,22 @@ async function bootstrap() {
   sleep.beforeSkip = () => { items.restore(null, items.selectedId); if (journalPlay.open) journalPlay.close(); };
   items.blocked = () => sleep.busy || !!title?.open;
 
+  // The story's events (M5, src/game/events.ts): the funeral, Kesselhut's visit and his call at
+  // the friary, Bartosz at the tavern, the council; the cast taken out of their days for them.
+  const events = new StoryEvents({ sim, renderer: threeRenderer, audio, player, conversation, story, cast });
+  events.onToast = say;
+  events.busy = () => items.satchelOpen || items.busy || journalPlay.open || sleep.busy || !!title?.open || riding.mounted;
+  events.clueClock = (id) => {
+    const e = journal.clues.find((c) => c.id === id);
+    if (!e) return null;
+    const s = story.startPoint;
+    return s.clock + (e.day - 1) * 24 + (e.hour - s.hour);
+  };
+
   // The save slot and autosave (M4, src/game/save.ts); only a game begun from the title screen saves.
   const slot = new SaveSlot();
   const saveDeps: SaveDeps = { sim, renderer: threeRenderer, horses, story, player, gates, riding, opening,
-    journal: journalPlay, items, hotspots, sleep, knownItems: new Set(itemsData.items.map((i) => i.id)) };
+    journal: journalPlay, items, hotspots, sleep, events, cast, knownItems: new Set(itemsData.items.map((i) => i.id)) };
   const quietForSave = () => !title?.open && (opening.phase === 'done' || opening.phase === 'resume')
     && !conversation.active && !items.satchelOpen && !journalPlay.open && !items.busy && !sleep.busy
     && riding.status !== 'mounting' && riding.status !== 'dismounting' && riding.status !== 'approach'
@@ -298,6 +316,7 @@ async function bootstrap() {
   autosave.onOtherTab = () => sayHint('ui.save.othertab');
   sleep.afterSkip = () => { autosave.now('sleep', true); };
   conversation.onClosed = () => autosave.request('conversation');
+  events.onChange = (key, started) => autosave.request(`${started ? 'event' : 'event end'} ${key}`);
   {
     const was = journal.onChange;
     journal.onChange = (what) => { was?.(what); autosave.request(what); };
@@ -691,6 +710,8 @@ async function bootstrap() {
     // The opening (E1) and the conversation's staging: facing, loops, the framing camera.
     opening.update(dt);
     conversation.update(dt);
+    // The story's events: who goes where now, their loops and gestures, what Jan hears.
+    if (!title?.open) events.update(dt);
     // Items: walking to a hotspot, picking up, the satchel's view, hover outline and label.
     items.update(dt);
     // The horse: ridden, getting up or down, standing where Jan left it; Jan on the saddle.
@@ -959,6 +980,44 @@ async function bootstrap() {
         settings: title.centre('settings'), keep: title.centre('keep'), newLabel: title.newLabel, note: title.note } : null),
       clock: () => ({ clock: sim.clockHours, hour: sim.simTimeHours, day: story.dayAt(sim.clockHours), held: sim.clockHeld,
         start: story.startPoint }),
+      // The story's cast and events (M5, scripts/story_events_check.mjs)
+      story: {
+        hash: (flags, day) => {
+          // the day first (the story's start moved so that now is that day), then the flags, set
+          // a day ago (the "first evening after ..." rules count from them), then what runs now
+          if (day !== undefined && day >= 1) story.setStart(sim.clockHours - (sim.simTimeHours - 10) - 24 * (day - 1), 10);
+          for (const f of flags) { story.setFlag(f); events.flagAt[f] = sim.clockHours - 24; }
+          events.syncAt(sim.clockHours);
+          hotspots.refresh();
+        },
+        events: () => events.debugState(),
+        cast: () => [...cast.bySpeaker].map(([speaker, c]) => ({ speaker, id: c.id, name: c.name, trade: c.trade,
+          kit: threeRenderer.getCitizenArchetype(c), x: +(c.currentX ?? 0).toFixed(1), z: +(c.currentZ ?? 0).toFixed(1),
+          state: c.state ?? '', hidden: !!c.hidden, override: sim.overrideOf(sim.indexOf(c.id))?.location ?? null })),
+        citizens: () => [...cast.bySpeaker.values()],
+        step: (secs, until) => {
+          const v = [0, 0, 0, 0];
+          for (let k = 0; k < secs * 20; k++) {
+            if (k % 10 === 0) {
+              const x = player.jan.currentX ?? 0, z = player.jan.currentZ ?? 0;
+              v[0] = x - 30; v[1] = z - 20; v[2] = x + 30; v[3] = z + 20;
+              sim.setView(v[0], v[1], v[2], v[3]);
+            }
+            player.update();
+            gates.update();
+            sim.update(0.05);
+            opening.update(0.05);
+            conversation.update(0.05);
+            events.update(0.05);
+            riding.update(0.05);
+            wagon.update(sim.simTimeHours);
+            horses.update(sim.simTimeHours, v);
+            stableCrew.update(sim.simTimeHours, 0.05);
+            if (until && k % 20 === 19 && until(events.debugState())) return (k + 1) * 0.05;
+          }
+          return -1;
+        },
+      },
       // Riding (stable plan M6, scripts/ride_check.mjs)
       ride: {
         state: () => riding.debugState(),

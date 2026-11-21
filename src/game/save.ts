@@ -11,6 +11,8 @@ import type { JournalPlay } from './journal-play';
 import type { ItemPlay } from './items-play';
 import type { Hotspots } from './hotspots';
 import type { Sleep } from './sleep';
+import type { EventsState, StoryEvents } from './events';
+import type { Cast } from './cast';
 
 /**
  * The save (docs/rpg_plan.md section 1 "Saving", M4): one slot in localStorage, plain JSON with a
@@ -80,6 +82,11 @@ export interface SaveData {
   hints?: HintId[];
   /** The day of the last vespers thought (sleep.ts). */
   remindedDay?: number;
+  /** The story's events (M5, events.ts): done ones and when their trigger flags were set; what
+   *  runs is derived from the clock on load (absent in M4 saves: nothing done). */
+  events?: EventsState;
+  /** The story cast (M5, cast.ts): citizen id -> speaker id, checked on load. */
+  cast?: Record<string, string>;
 }
 
 export type SlotRead = { status: 'none' } | { status: 'ok'; data: SaveData } | { status: 'bad' | 'old'; raw: string };
@@ -120,6 +127,10 @@ export function validSave(d: unknown): d is SaveData {
   if (!v || !Number.isInteger(v.q) || v.q < 0 || v.q > 3 || !num(v.zoom) || v.zoom < ZOOM_MIN || v.zoom > ZOOM_MAX) return false;
   if (s.hints !== undefined && !strs(s.hints)) return false;
   if (s.remindedDay !== undefined && !num(s.remindedDay)) return false;
+  const ev = s.events;
+  if (ev !== undefined && (!ev || typeof ev !== 'object' || !strs(ev.done) || !ev.flagAt || typeof ev.flagAt !== 'object'
+    || !Object.values(ev.flagAt).every((t) => num(t) && t >= 0))) return false;
+  if (s.cast !== undefined && (!s.cast || typeof s.cast !== 'object' || !Object.values(s.cast).every(str))) return false;
   try { JSON.parse(st.ink); } catch { return false; }
   return true;
 }
@@ -179,6 +190,8 @@ export interface SaveDeps {
   sim: SimulationEngine; renderer: ThreeIsometricRenderer; horses: Horses; story: GameStory; player: Player;
   gates: Gates; riding: Riding; opening: Opening; journal: JournalPlay; items: ItemPlay; hotspots: Hotspots;
   sleep: Sleep;
+  events: StoryEvents;
+  cast: Cast;
   /** The item ids of story/items.json (a save's unknown ones are dropped). */
   knownItems: ReadonlySet<string>;
 }
@@ -209,6 +222,8 @@ export function gatherSave(d: SaveDeps): SaveData {
     view: { q: d.renderer.rotationQuadrant, zoom: +d.renderer.targetZoom.toFixed(2) },
     hints,
     remindedDay: d.sleep.remindedDay,
+    events: d.events.state(),
+    cast: d.cast.state(),
   };
 }
 
@@ -229,6 +244,10 @@ export function applySave(d: SaveDeps, s: SaveData): void {
     || sim.putControlled(id, s.jan.x, s.jan.z) || sim.putControlled(id, s.jan.x, s.jan.z, 16)
     || sim.placeInside(id, JAN_HOME);
   if (!placed) console.warn('[save] Jan could not be placed where the save has him');
+  // the story's events at the saved clock: their people overridden before everyone is seated,
+  // so those of an event under way are seated at its place (the cast is this build's)
+  d.cast.matches(s.cast);
+  d.events.restore(s.events, s.clock);
   sim.restoreClock(s.clock, s.hour);
   if (s.jan.inside && s.jan.bed) sim.restInBed(id, true);
   // the gates by the clock, then the wickets open in the save

@@ -31,6 +31,12 @@
     { "id": "register", "kind": "fixed", "name": "spot.register.name", "inline": "spot.register.inline", "model": "spot_register", "if": "chest_open",
       "at": [1.35, 0.785, 4.32], "yaw": 0, "stand": [1.3, 4.8], "reach": "table" },
     { "id": "keys", "kind": "item", "item": "I5", "at": [1.08, 0.785, 4.33], "yaw": 0.5, "scale": 1.6, "reach": "table",
-      "stand": [1.1, 4.8] }
+      "stand": [1.1, 4.8] },
+    { "id": "body", "kind": "fixed", "name": "spot.body.name", "inline": "spot.body.inline", "model": "spot_bier", "unless": "e2_buried",
+      "at": [133.3, 0, 33.9], "yaw": 0, "stand": [133.3, 35.3] },
+    { "id": "grave_holy", "kind": "fixed", "name": "spot.grave.holy.name", "inline": "spot.grave.holy.inline", "model": "spot_grave", "if": "buried_holy",
+      "at": [121.5, 0, 33.0], "yaw": 0.3 },
+    { "id": "grave_wall", "kind": "fixed", "name": "spot.grave.wall.name", "inline": "spot.grave.wall.inline", "model": "spot_grave", "if": "buried_wall",
+      "at": [147.0, 0, 41.5], "yaw": -0.2 }
   ]
 }

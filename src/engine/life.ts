@@ -170,6 +170,18 @@ export class Life {
     }
   }
 
+  /** The story's cast (src/game/cast.ts): a guard's watch fixed (day or night, at a gate or on
+   *  the wall) instead of the one drawn for him. Before the town is seated. */
+  setWatch(i: number, role: 'guard_day' | 'guard_night', gate: string | null): void {
+    const m = this.minds[i];
+    if (!m || (m.role !== 'guard_day' && m.role !== 'guard_night')) return;
+    m.role = role;
+    m.gate = gate;
+    m.blocks = role === 'guard_day'
+      ? [{ a: 6, b: 12.25, kind: 'work' }, { a: 12.9, b: 18.5, kind: 'work' }, { a: 21.5, b: 5.5, kind: 'home' }]
+      : [{ a: 18, b: 6.5, kind: 'work' }, { a: 7.5, b: 14.5, kind: 'home' }];
+  }
+
   private groomN = 0;
   /** The stable's crew (stable plan M5): the grooms in two shifts, so someone is with the horses
    *  from the dawn lead-out (6:00) to the evening lead-in (to 20:30); the hay boy all day; the

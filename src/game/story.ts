@@ -108,6 +108,7 @@ export class GameStory {
       this.clues.add(id);
       this.onClue?.(id);
     }, false);
+    s.BindExternalFunction('has_clue', (id: string) => this.clues.has(id), true);
     s.BindExternalFunction('set_flag', (name: string) => { this.setFlag(name); }, false);
     s.BindExternalFunction('has_flag', (name: string) => this.flags.has(name), true);
     s.BindExternalFunction('gesture', (name: string) => { this.onGesture?.(name); }, false);

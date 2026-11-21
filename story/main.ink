@@ -26,6 +26,9 @@
 INCLUDE shared.ink
 INCLUDE watch_day.ink
 INCLUDE stablemaster.ink
+INCLUDE wojt.ink
+INCLUDE kesselhut.ink
+INCLUDE cast.ink
 INCLUDE ambient.ink
 INCLUDE items.ink
 

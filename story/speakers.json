@@ -20,6 +20,96 @@
     "voiceDescription": "A man of about fifty who has spent his life with horses: weathered, unhurried and practical, kind to animals and dry with people. Polish accent, a slightly hoarse middle voice."
   },
   {
+    "id": "wojt",
+    "name": "Piotr z Bychawy",
+    "trade": "Wójt of Lublin",
+    "knot": "wojt",
+    "voiceDescription": "A man of about fifty-five, the town's chief official: smooth, careful, used to soothing merchants and the king's men; tired underneath. Educated Polish, a measured baritone.",
+    "cast": { "citizen": "cit_1386", "trade": "Royal Factor", "workAt": "town_hall", "task": "Holding the wójt's court at the town hall",
+      "look": { "kit": "char_merchant", "choices": { "sex": "m", "hat": "kolpak", "gownsleeve": "hanging", "chain": "yes", "ledger": "no", "beard": "full", "hair": "short" },
+        "colors": { "gown": "#2f4a3a", "fur": "#8a8580", "hat": "#1e1b1c", "hose": "#1f1d1f", "belt": "#2b211a", "shoes": "#1a1716", "hood": "#1e1b1c", "hair": "#8d8a84" } } }
+  },
+  {
+    "id": "kesselhut",
+    "name": "Henryk Kesselhut",
+    "trade": "Cloth merchant, councillor",
+    "knot": "kesselhut",
+    "voiceDescription": "A tall man in his forties, a German-born cloth merchant of the council: warm, generous-sounding, quick to laugh, always a little too attentive. Polish with a German accent.",
+    "cast": { "citizen": "cit_1382", "trade": "Hanseatic Merchant",
+      "look": { "kit": "char_merchant", "choices": { "sex": "m", "hat": "chaperon", "gownsleeve": "bag", "chain": "yes", "ledger": "no", "beard": "none", "hair": "short" },
+        "colors": { "gown": "#9a1a20", "fur": "#5b4330", "hat": "#1e1b1c", "hose": "#1f1d1f", "belt": "#2b211a", "shoes": "#2b211a", "hood": "#1e1b1c", "hair": "#6a4a2e" } } }
+  },
+  {
+    "id": "bartosz",
+    "name": "Bartosz",
+    "trade": "Miller, the Bystrzyca mill",
+    "knot": "bartosz",
+    "voiceDescription": "A heavy-set miller in his forties: blunt, defensive, quick to swear by God and the saints; flour in his voice. Country Polish, a loud rough baritone.",
+    "cast": { "citizen": "cit_0151", "trade": "Miller",
+      "look": { "kit": "char_farmer", "choices": { "sex": "m", "hat": "flat", "pouch": "yes", "legs": "long", "tool": "spade" },
+        "colors": { "shirt": "#d8d0bc", "breeches": "#6b5a44", "belt": "#8a7550", "straw": "#c9b27a", "shoes": "#5a3e26" } } }
+  },
+  {
+    "id": "agnieszka",
+    "name": "Agnieszka",
+    "trade": "Housekeeper to the late scribe",
+    "knot": "agnieszka",
+    "voiceDescription": "A woman of about fifty who kept the old scribe's house for twenty years: plain, devout, proud and frightened at once; softens when treated kindly. Townswoman's Polish, a low worn voice.",
+    "cast": { "citizen": "cit_0385", "workAt": "p_038", "task": "Keeping the late scribe's house",
+      "look": { "kit": "char_townswoman", "choices": { "sex": "f", "hat": "headrail", "apron": "long", "purse": "no", "carry": "covered" },
+        "colors": { "kirtle": "#3e3a36", "apron": "#d9d2c2", "fillet": "#2b2623", "hood": "#3c3a33", "kerchief": "#2b2623" } } }
+  },
+  {
+    "id": "wincenty",
+    "name": "Brother Wincenty",
+    "trade": "Dominican friar, confessor",
+    "knot": "wincenty",
+    "voiceDescription": "A Dominican friar in his sixties: gentle, unhurried, choosing every word; speaks in hints and scripture when he cannot speak plainly. Educated Polish, a soft dry tenor.",
+    "cast": { "citizen": "cit_0090", "trade": "Dominican Friar", "work": "dominican_monastery",
+      "look": { "kit": "char_friar", "choices": { "hair": "tonsure", "cowl": "down", "carry": "book", "rosary": "yes" },
+        "colors": { "habit": "#ece6d8", "scapular": "#ece6d8", "hair": "#b8b4ac" } } }
+  },
+  {
+    "id": "priest",
+    "name": "Father Tomasz",
+    "trade": "Parish priest of St Michael's (the Fara)",
+    "knot": "priest",
+    "voiceDescription": "The parish priest, a man of about sixty: stern, cautious about the Church's rules, but not unkind; a preacher's carrying voice. Educated Polish with Latin turns.",
+    "cast": { "citizen": "cit_0045", "trade": "Collegiate Vicar", "work": "parish_fara",
+      "look": { "kit": "char_friar", "choices": { "hair": "tonsure", "cowl": "down", "carry": "book", "rosary": "no" },
+        "colors": { "habit": "#26221f", "scapular": "#26221f", "sandals": "#2b211a", "hair": "#9a958c" } } }
+  },
+  {
+    "id": "sedziwoj",
+    "name": "Sędziwój",
+    "trade": "Night watchman, Kraków Gate",
+    "knot": "sedziwoj",
+    "voiceDescription": "A gate watchman in his thirties: sullen, defensive, a drinker's hoarse voice; boastful when at ease, sullen when cornered. Common Polish.",
+    "cast": { "citizen": "cit_0224", "trade": "Town Halberdier & Gate Watch", "watch": { "role": "guard_night", "gate": "gate_krakow" },
+      "look": { "kit": "char_guard", "choices": { "hat": "kettle", "coif": "none", "arms": "plain", "hands": "bare", "weapon": "halberd", "sword": "no", "pouch": "yes" },
+        "colors": { "gambeson": "#8a7a5a", "hose": "#3b3f45", "boots": "#3a2a1c", "tabard": "#6b1818" } } }
+  },
+  {
+    "id": "dorota",
+    "name": "Dorota",
+    "trade": "Brewer and alewife, Błonia Czechówki",
+    "knot": "dorota",
+    "voiceDescription": "A brisk alewife in her thirties: loud, warm, a born gossip with a sharp eye for coin; laughs easily. Townswoman's Polish, a bright carrying voice.",
+    "cast": { "citizen": "cit_0063", "trade": "Brewer",
+      "look": { "kit": "char_townswoman", "choices": { "sex": "f", "hat": "headrail", "apron": "short", "purse": "yes", "carry": "jug" },
+        "colors": { "kirtle": "#8c2f2a", "apron": "#efe9dc", "fillet": "#b8963f", "kerchief": "#b8963f" } } }
+  },
+  {
+    "id": "barbara",
+    "name": "Barbara Rusinowa",
+    "trade": "Goldsmith, master of the guild",
+    "knot": "barbara",
+    "voiceDescription": "A guild master goldsmith in her fifties: precise, dry, businesslike, proud of her craft; dislikes debtors. Townswoman's Polish, a crisp level voice.",
+    "cast": { "citizen": "cit_0068", "trade": "Goldsmith",
+      "look": { "kit": "char_townswoman", "choices": { "sex": "f", "hat": "headrail", "apron": "short", "purse": "yes", "carry": "bundle" },
+        "colors": { "kirtle": "#2f3f63", "apron": "#d9d2c2", "fillet": "#b8963f", "kerchief": "#7e8ea3" } } }
+  },
+  {
     "id": "ambient",
     "name": "",
     "trade": "",

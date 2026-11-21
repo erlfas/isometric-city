@@ -1068,7 +1068,7 @@ export class ThreeIsometricRenderer {
   public lineup(citizens: Citizen[], archetype: string, n: number, mode: 'idle' | 'work' | 'walk'): number {
     const camYaw = this.currentRotationAngle + Math.PI / 4;
     const rx = Math.cos(camYaw), rz = -Math.sin(camYaw); // screen right on the ground
-    const picked = citizens.filter((c) => this.getCitizenArchetype(c) === archetype).slice(0, n);
+    const picked = citizens.filter((c) => archetype === '*' || this.getCitizenArchetype(c) === archetype).slice(0, n);
     // Stand 1.4 m toward the camera so chest height, not the feet, is at the view centre;
     // rows of LINEUP_ROW, each LINEUP_ROW_GAP further back, centred as a block.
     const rows = Math.ceil(picked.length / LINEUP_ROW);

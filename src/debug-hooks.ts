@@ -188,7 +188,22 @@ export interface GameDebug {
     newLabel: string; note: string } | null;
   /** The sim clock (unwrapped hours), the hour, the story's day, the hold, the story's start. */
   clock(): { clock: number; hour: number; day: number; held: boolean; start: { clock: number; hour: number } };
+  /** The story's cast and events (M5, src/game/events.ts; scripts/story_events_check.mjs). */
+  story: {
+    /** Hash `story=f1,f2&day=N`: now is story day N, the flags set (a day ago), events synced. */
+    hash(flags: string[], day?: number): void;
+    events(): StoryEventsState;
+    /** The cast: speaker, citizen, name, kit, place, state, the override's place. */
+    cast(): { speaker: string; id: string; name: string; trade: string; kit: string; x: number; z: number; state: string;
+      hidden: boolean; override: string | null }[];
+    citizens(): Citizen[];
+    /** Step the game (no frames) for up to secs real seconds (= sim minutes), or until
+     *  `until(events)` (checked once a sim minute): seconds taken, -1 if never. */
+    step(secs: number, until?: (s: StoryEventsState) => boolean): number;
+  };
 }
+
+type StoryEventsState = ReturnType<import('./game/events').StoryEvents['debugState']>;
 
 type JournalTab = import('./game/ui/journal-panel').JournalTab;
 type SaveData = import('./game/save').SaveData;
@@ -318,6 +333,11 @@ export function installDebugHooks(renderer: ThreeIsometricRenderer, sim: Simulat
     if (params.has('pause') && !sim.isPaused) sim.togglePause();
     const hour = num(params.get('hour') ?? undefined);
     if (hour !== undefined) sim.setTime(hour);
+    // &story=flag1,flag2&day=N: the story's day and flags (M5), the events under way seated
+    const storyFlags = params.get('story'), storyDay = num(params.get('day') ?? undefined);
+    if (extras && (storyFlags !== null || storyDay !== undefined)) {
+      extras.game.story.hash((storyFlags ?? '').split(',').filter(Boolean), storyDay);
+    }
     // &fish=N: N times as many fish jumps and rises on the river (screenshots of them).
     if (renderer.river) renderer.river.fishRate = num(params.get('fish') ?? undefined) ?? 1;
     const door = params.get('door');
@@ -433,7 +453,9 @@ export function installDebugHooks(renderer: ThreeIsometricRenderer, sim: Simulat
       if (!cam && !model) renderer.snapTo(LINEUP_SPOT[0], LINEUP_SPOT[1], LINEUP_SPOT[2]);
       const [arch, n, mode] = lineup.split(',');
       const m = mode === 'work' || mode === 'walk' ? mode : 'idle';
-      const got = renderer.lineup(sim.citizens, arch, num(n) ?? 8, m);
+      // lineup=cast: the story's cast (M5), whatever their kits
+      const got = arch === 'cast' && extras ? renderer.lineup(extras.game.story.citizens(), '*', num(n) ?? 12, m)
+        : renderer.lineup(sim.citizens, arch, num(n) ?? 8, m);
       if (!got) console.warn(`[debug] lineup: no citizens use "${arch}"`);
       else if (!cam && !model) {
         // Zoom out until the whole block fits: the widest row across, and each row behind
