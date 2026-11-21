@@ -37,9 +37,18 @@ export interface StoryLine {
  *  hotspot in the town, or an item in the satchel. */
 export interface StorySource { kind: 'person' | 'hotspot' | 'item'; id: string; name?: string }
 
+/** FNV-1a over a text, as 8 hex digits (the story's build id). */
+function hashText(t: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
 export interface StorySnapshot {
   /** inkjs state JSON (variables, visits, flows). */
   ink: string;
+  /** The story build it was saved with (GameStory.build); absent in saves before it. */
+  build?: string;
   flags: string[]; items: string[]; clues: string[];
   /** When the game began (story.ts dayAt). */
   start: { clock: number; hour: number };
@@ -113,16 +122,23 @@ export class GameStory {
    *  items (a hotspot or an item looked at), read when a clue is logged (journal.ts). */
   source: StorySource | null = null;
 
+  /** Which build of the compiled story this is (a hash of main.json's text, `load`): kept in a
+   *  save, so a save made with another story is known (save.ts tries it all the same). */
+  build = '';
+
   /** Everything of the story a save needs (plain data). */
   snapshot(): StorySnapshot {
     return {
       ink: this.story.state.ToJson(),
+      build: this.build,
       flags: [...this.flags], items: [...this.items], clues: [...this.clues],
       start: { ...this.start },
     };
   }
 
-  /** Back to a snapshot (no callbacks fire: the caller refreshes what shows the story). */
+  /** Back to a snapshot (no callbacks fire: the caller refreshes what shows the story). Throws
+   *  (inkjs LoadJson) if this story cannot take the saved state; nothing has changed then
+   *  except the ink state, which the caller must not go on with (main.ts reloads the page). */
   restore(s: StorySnapshot): void {
     if (this.story.state.currentFlowName !== 'DEFAULT_FLOW') this.story.SwitchToDefaultFlow();
     this.story.state.LoadJson(s.ink);
@@ -132,11 +148,28 @@ export class GameStory {
     this.start = { clock: s.start.clock, hour: s.start.hour };
   }
 
+  /** Can this story take a saved ink state? Tried and undone (the title screen asks before
+   *  offering Continue for a save of another story build). */
+  canLoad(ink: string): boolean {
+    const was = this.story.state.ToJson();
+    let ok = true;
+    try { this.story.state.LoadJson(ink); } catch { ok = false; }
+    try { this.story.state.LoadJson(was); } catch { /* it was ours a moment ago */ }
+    return ok;
+  }
+
   get startPoint(): { clock: number; hour: number } { return { ...this.start }; }
 
   static async load(url = '/story/main.json'): Promise<GameStory> {
-    const json = await fetch(url).then((r) => r.json());
-    return new GameStory(json);
+    const text = await fetch(url).then((r) => r.text());
+    const g = new GameStory(JSON.parse(text));
+    g.build = hashText(text);
+    return g;
+  }
+
+  /** The day (1 = the arrival) at a sim clock reading, for a game begun at `start`. */
+  static dayFrom(start: { clock: number; hour: number }, clock: number): number {
+    return 1 + Math.floor((start.hour + clock - start.clock) / 24);
   }
 
   /** When the game began: the sim's unwrapped clock and the hour of the day then (day 1). */
@@ -146,9 +179,7 @@ export class GameStory {
   setStart(clock: number, hour: number): void { this.start = { clock, hour }; }
 
   /** The day (1 = the arrival) at a sim clock reading (unwrapped hours). */
-  dayAt(clock: number): number {
-    return 1 + Math.floor((this.start.hour + clock - this.start.clock) / 24);
-  }
+  dayAt(clock: number): number { return GameStory.dayFrom(this.start, clock); }
 
   /** Keep Ink's `day` and `hour` current. */
   setClock(day: number, hour: number): void {

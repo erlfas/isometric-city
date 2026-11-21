@@ -52,7 +52,8 @@ import { roomCentre } from './engine/interiors';
  *                                    other parameters (no title screen, no saves); any other hash
  *                                    skips it and the title screen (M1's start, never saved)
  *   #title                          the title screen (as with no hash): Continue / New game, saving on
- *         journal, save, sleep, title(), clock() (M4, scripts/save_check.mjs)
+ *   __lublin.game.journal, .save, .sleep, .title(), .clock(): the journal, the save slot and
+ *         autosave, sleep, the title screen, the clock (M4, scripts/save_check.mjs)
  *   audio.debugState(): context state, music, crowd level, audible workshops
  * Read any of it from a script: node scripts/probe.mjs "<hash>" "__lublin.stats()"
  * `ready` turns true after the first frame with the scene populated.
@@ -162,7 +163,11 @@ export interface GameDebug {
     clear(): void;
     /** A quiet moment (an autosave may happen now). */
     quiet(): boolean;
-    auto(): { enabled: boolean; count: number; lastReason: string; waiting: string | null };
+    auto(): { enabled: boolean; count: number; lastReason: string; waiting: string | null; failures: number };
+    /** Would this pass the load checks (types and ranges)? */
+    valid(d: unknown): boolean;
+    /** The shown-once hints and the day of the last vespers thought. */
+    hints(): { journal: boolean; items: boolean; ride: boolean; remindedDay: number };
     /** Run the autosave timer on by this many seconds. */
     advance(secs: number): void;
     portraits(): string[];
@@ -170,6 +175,8 @@ export interface GameDebug {
   sleep: {
     /** The bed button: to bed, then the night (false: not at home, or busy). */
     request(): boolean;
+    /** Called off on the way to bed. */
+    cancel(): void;
     /** The night at once (he must be at home): no walk, no fade. */
     night(): boolean;
     state(): { phase: string; nights: number; lastSkip: number; atHome: boolean; button: boolean };
@@ -177,7 +184,8 @@ export interface GameDebug {
   };
   /** The title screen (hash #title or none), or null when it was skipped. */
   title(): { open: boolean; continue: { x: number; y: number; disabled: boolean }; new: { x: number; y: number; disabled: boolean };
-    settings: { x: number; y: number; disabled: boolean }; newLabel: string } | null;
+    settings: { x: number; y: number; disabled: boolean }; keep: { x: number; y: number; disabled: boolean };
+    newLabel: string; note: string } | null;
   /** The sim clock (unwrapped hours), the hour, the story's day, the hold, the story's start. */
   clock(): { clock: number; hour: number; day: number; held: boolean; start: { clock: number; hour: number } };
 }

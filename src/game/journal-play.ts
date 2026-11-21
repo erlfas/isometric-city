@@ -17,8 +17,11 @@ import { tradeLabel } from './ui/citizen-card';
  * (sim.holdClock, counted), the town's sound ducks (audio.setJournal), the camera stays put
  * (main.ts camFree) and Jan stops; it is refused with a toast while talking or walking up to
  * someone, and the satchel closes when it opens (one book in hand at a time). A clue noted while
- * it is shut brings a toast ("Noted in my journal") and a mark on its button; the first one also
- * the journal hint. Portraits are the conversation's (portraits.ts), kept with the save.
+ * it is shut brings a toast ("Noted in my journal") and a mark on its button; the first one the
+ * journal hint instead. The toast waits until Jan's remarks about what he found are over and no
+ * conversation is open (`canToast`, `update`): drawn over his remark it could not be read. The
+ * book opens on the tab with the new entries. Portraits are the conversation's (portraits.ts),
+ * kept with the save.
  */
 export class JournalPlay {
   private holdingClock = false;
@@ -26,7 +29,19 @@ export class JournalPlay {
   onToast: ((id: string) => void) | null = null;
   /** Something else that must close first (the satchel); false if it cannot now. */
   beforeOpen: (() => boolean) | null = null;
-  private hinted = false;
+  /** The journal hint has been shown (kept with the save). */
+  hinted = false;
+  /** Nothing else is being said over Jan (his remarks, a conversation): the clue's toast waits
+   *  for it, so it is not drawn over his remark about what he found. */
+  canToast: () => boolean = () => true;
+  /** The clue's toast waiting for its moment. */
+  private toastDue: string | null = null;
+  /** The tab with the entries not yet read (the book opens on it). */
+  private unreadTab: JournalTab | null = null;
+  /** Bumped when a portrait is kept (the save writes them only when it changed). */
+  picturesSerial = 0;
+  private portraitsSeen = -1;
+  private peopleSeen = -1;
 
   private sim: SimulationEngine;
   private audio: Soundscape;
@@ -52,11 +67,20 @@ export class JournalPlay {
     d.panel.onTab = (t) => this.showTab(t);
     d.journal.onChange = (what) => {
       if (what === 'clue' && !this.open) {
-        this.onToast?.(this.hinted ? 'ui.clue.journal' : 'hint.journal');
-        this.hinted = true;
+        this.toastDue ??= this.hinted ? 'ui.clue.journal' : 'hint.journal';
       }
+      if (!this.open) this.unreadTab = what === 'clue' ? 'findings' : this.unreadTab === 'findings' ? 'findings' : 'people';
       this.refresh();
     };
+  }
+
+  /** Per frame: the clue's toast once Jan has said his piece (the hint stays its full time). */
+  update(): void {
+    if (!this.toastDue || this.open || !this.canToast()) return;
+    const id = this.toastDue;
+    this.toastDue = null;
+    if (id === 'hint.journal') this.hinted = true;
+    this.onToast?.(id);
   }
 
   get open(): boolean { return this.panel.open; }
@@ -77,10 +101,16 @@ export class JournalPlay {
     this.audio.itemSound('flap');
     this.player.releaseKeys();
     this.sim.stopControlled(this.player.jan.id);
+    // opened before its toast came: nothing to tell him now
+    if (this.toastDue === 'hint.journal') this.hinted = true;
+    this.toastDue = null;
+    // on the page with the new entries (if any), else where it was left
+    const first = tab ?? (this.journal.unread && this.unreadTab ? this.unreadTab : this.panel.tab);
+    this.unreadTab = null;
     this.journal.unread = false;
     this.panel.setUnread(false);
     this.panel.show();
-    this.showTab(tab ?? this.panel.tab);
+    this.showTab(first);
     return true;
   }
 
@@ -102,14 +132,27 @@ export class JournalPlay {
     if (this.open) this.panel.render(this.view());
   }
 
-  /** Per frame, after the render: keep the portraits of those met that the conversation drew. */
+  /** Per frame, after the render: keep the portraits of those met that the conversation drew
+   *  (looked for only when a portrait was drawn or someone was met). */
   afterRender(): void {
+    const n = this.portraits.size, m = this.journal.people.length;
+    if (n === this.portraitsSeen && m === this.peopleSeen) return;
+    this.portraitsSeen = n; this.peopleSeen = m;
+    let got = false;
     for (const p of this.journal.people) {
       if (this.pictures.has(p.speaker)) continue;
-      const c = this.sim.citizens.find((x) => x.id === p.citizen);
-      const url = this.portraits.get(c ?? null);
-      if (url) { this.pictures.set(p.speaker, url); this.refresh(); }
+      const url = this.portraits.byId(p.citizen);
+      if (url) { this.pictures.set(p.speaker, url); got = true; }
     }
+    if (got) { this.picturesSerial++; this.refresh(); }
+  }
+
+  /** Portraits from the save (data URLs only). */
+  loadPictures(p: Record<string, string>): void {
+    for (const [k, v] of Object.entries(p)) if (typeof v === 'string' && v.startsWith('data:image/')) this.pictures.set(k, v);
+    this.picturesSerial++;
+    this.portraitsSeen = -1;
+    this.refresh();
   }
 
   private sourceText(e: ClueEntry): string {
@@ -165,6 +208,7 @@ export class JournalPlay {
       proof: this.journal.proof().map((r) => ({ id: r.set.id, met: r.met, by: r.by })), verdict: this.journal.verdict(),
       text: this.open ? this.panel.text : '', pictures: [...this.pictures.keys()],
       unreadMark: this.panel.button.classList.contains('unread'),
+      toastWaiting: this.toastDue, hinted: this.hinted,
       story: this.story.clues.size,
     };
   }

@@ -101,6 +101,8 @@ const LIGHT_PRESETS: Record<'dawn' | 'noon' | 'dusk' | 'night', LightPreset> = {
 
 /** Debug lineup: metres between neighbours, citizens per row, metres between rows (back rows
  *  stand clear of the front row's heads on screen). debug-hooks frames the block from these. */
+/** The player's zoom range (the wheel, pinch; a save's zoom must lie in it). */
+export const ZOOM_MIN = 8, ZOOM_MAX = 90;
 export const LINEUP_STEP = 1.1;
 export const LINEUP_ROW = 6; // wider rows run behind the walls around debug-hooks' LINEUP_SPOT
 export const LINEUP_ROW_GAP = 3.5;
@@ -1677,7 +1679,7 @@ totalEmissiveRadiance += vec3(${g.r.toFixed(3)}, ${g.g.toFixed(3)}, ${g.b.toFixe
   }
 
   public zoomBy(factor: number): void {
-    this.targetZoom = Math.max(8.0, Math.min(90.0, this.targetZoom * factor));
+    this.targetZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, this.targetZoom * factor));
   }
 
   public jumpTo(x: number, z: number, zoomLevel?: number): void {

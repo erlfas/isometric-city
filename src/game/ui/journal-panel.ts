@@ -30,7 +30,6 @@ export class JournalPanel {
   private body: HTMLElement;
   private tabs = new Map<JournalTab, HTMLButtonElement>();
   tab: JournalTab = 'findings';
-  private view: JournalView | null = null;
 
   onToggle: (() => void) | null = null;
   onClose: (() => void) | null = null;
@@ -108,7 +107,7 @@ export class JournalPanel {
 
   /** Show this tab of this view. */
   render(view: JournalView, tab: JournalTab = this.tab): void {
-    this.view = view;
+    const turned = tab !== this.tab || !this.body.firstChild;
     this.tab = tab;
     for (const [t, b] of this.tabs) {
       b.classList.toggle('on', t === tab);
@@ -172,12 +171,13 @@ export class JournalPanel {
       v.dataset.verdict = view.verdictKind;
       out.push(v, div('jr-council', view.council));
     }
-    this.body.replaceChildren(...out);
-    this.body.scrollTop = 0;
+    // the two pages of the open book (one on a narrow screen: style.css), entries kept whole
+    const cols = div('jr-cols');
+    cols.append(...out);
+    const top = this.body.scrollTop;
+    this.body.replaceChildren(cols);
+    this.body.scrollTop = turned ? 0 : top; // a redraw of the same page keeps its place
   }
-
-  /** The current view again (a tab changed). */
-  get current(): JournalView | null { return this.view; }
 
   /** A tab's middle on screen (tests click it). */
   tabCentre(t: JournalTab): { x: number; y: number } | null {

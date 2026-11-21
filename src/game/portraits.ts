@@ -21,6 +21,9 @@ export class Portraits {
     return c ? this.cache.get(c.id) ?? null : null;
   }
 
+  /** By citizen id. */
+  byId(id: string): string | null { return this.cache.get(id) ?? null; }
+
   /** Render this citizen's portrait at the next flush, unless there is one. */
   request(c: Citizen): void {
     if (!this.cache.has(c.id)) this.wanted.set(c.id, c);

@@ -109,6 +109,8 @@ export type FetchWhy = 'dark' | 'long';
 export interface RideState {
   lent: boolean; mounted: boolean; x: number; z: number; heading: number;
   tiedTo?: string; fetched?: boolean; fetchedWhy?: FetchWhy; leftH?: number;
+  /** Saddled (or being saddled) and not ridden yet: restored as ready, not as left. */
+  ready?: boolean;
 }
 
 interface Post { id: string; x: number; z: number; place: { x: number; z: number; yaw: number } | null; gate: string | null }
@@ -172,7 +174,8 @@ export class Riding implements Rider {
   private settle: { x: number; z: number; yaw: number } | null = null;
   private gateWarned = false;
   private returned = false;
-  private hinted = false;
+  /** The riding hint has been shown (kept with the save). */
+  hinted = false;
   /** The crew gave up fetching him: put away once he is off the screen. */
   private putAwayHidden = false;
   private fetchingWhy: FetchWhy | null = null;
@@ -1031,9 +1034,15 @@ export class Riding implements Rider {
     }
     const leftH = +Math.max(0, this.sim.clockHours - this.leftAt).toFixed(3);
     if (this.status === 'saddling') {
+      // the groom is at it: on load he is simply ready at the yard post
       const post = this.posts.find((p) => p.id === YARD_POST && p.place);
       const at = post?.place ?? { x: h.x, z: h.z, yaw: h.yaw };
-      return { lent: true, mounted: false, x: +at.x.toFixed(2), z: +at.z.toFixed(2), heading: +at.yaw.toFixed(3), ...(post ? { tiedTo: post.id } : {}), leftH: 0 };
+      return { lent: true, mounted: false, x: +at.x.toFixed(2), z: +at.z.toFixed(2), heading: +at.yaw.toFixed(3), ...(post ? { tiedTo: post.id } : {}), leftH: 0, ready: true };
+    }
+    if (this.status === 'ready' || (this.status === 'approach' && this.back === 'ready')) {
+      const at = { x: this.hx, z: this.hz, yaw: this.yaw };
+      return { lent: true, mounted: false, x: +at.x.toFixed(2), z: +at.z.toFixed(2), heading: +at.yaw.toFixed(3),
+        ...(this.tiedTo ? { tiedTo: this.tiedTo } : {}), leftH, ready: true };
     }
     const mounted = this.status === 'mounting' || this.status === 'mounted';
     const at = this.settle ?? { x: this.hx, z: this.hz, yaw: this.yaw };
@@ -1076,8 +1085,17 @@ export class Riding implements Rider {
       this.sim.carry(this.janIdx);
       this.status = 'mounted';
       this.carry();
-    } else this.status = 'left';
+    } else this.status = s.ready && !moved ? 'ready' : 'left';
+    // the gates as they are now: no "the gates are shutting" for a save made after dark
+    this.wasShut = Gates.shutAt(this.sim.simTimeHours);
+    this.gateWarned = false;
     this.onStatus?.(this.status);
+  }
+
+  /** Saddled at the yard and never ridden yet (or being saddled): handed back at night, it is
+   *  just put away (no groom had to fetch him). */
+  get neverTaken(): boolean {
+    return this.status === 'saddling' || this.status === 'ready' || (this.status === 'approach' && this.back === 'ready');
   }
 
   // ---------------------------------------------------------------- debug

@@ -41,7 +41,7 @@ import { RideHud } from './game/ui/ride-hud';
 import { Journal, loadCase, timeText } from './game/journal';
 import { JournalPlay } from './game/journal-play';
 import { JournalPanel, JOURNAL_TABS } from './game/ui/journal-panel';
-import { AutoSave, SaveSlot, applySave, gatherSave, type SaveData, type SaveDeps } from './game/save';
+import { AutoSave, LOAD_FAILED_KEY, SaveSlot, applySave, gatherSave, validSave, type SaveData, type SaveDeps } from './game/save';
 import { Sleep } from './game/sleep';
 import { TitleScreen } from './game/ui/title-screen';
 import { fill } from './game/inventory';
@@ -198,7 +198,12 @@ async function bootstrap() {
   // Talk greyed out (with the reason) for someone who cannot stop now.
   card.talkable = (c) => conversation.availability(c);
   // Toasts are line ids (story/lines.en.json), hints in the device's wording.
-  const say = (id: string, opts?: { who?: Citizen; below?: boolean }) => toast.show(lines.hintText(id), opts);
+  // A hint (hint.*) and the few toasts that teach something (sayHint) stay HINT_HOLD_S at least:
+  // another toast meanwhile waits for it.
+  const HINT_HOLD_S = 4;
+  const say = (id: string, opts?: { who?: Citizen; below?: boolean }) =>
+    toast.show(lines.hintText(id), { ...opts, hold: id.startsWith('hint.') ? HINT_HOLD_S : 0 });
+  const sayHint = (id: string) => toast.show(lines.hintText(id), { hold: HINT_HOLD_S });
   conversation.onToast = say;
   opening.onToast = say;
   // A shut gate: the watch opens the wicket for the scribe (gates.ts; a toast until the
@@ -218,7 +223,7 @@ async function bootstrap() {
   items.onToast = say;
   // The items hint waits for a quiet moment: no toast for a while (it would replace one), not
   // while the gates are shut (the wicket's toasts), not before the opening is over.
-  items.hintReady = () => opening.phase === 'done' && toast.quietFor > HINT_QUIET_S && !gates.shut;
+  items.hintReady = () => opening.phase === 'done' && toast.quietFor > HINT_QUIET_S && !gates.shut && !title?.open;
   items.onCard = () => toast.hide();
   opening.busy = () => items.satchelOpen;
   interact.before = (sx, sy, touch) => items.tap(sx, sy, touch);
@@ -252,8 +257,10 @@ async function bootstrap() {
   const journalPlay = new JournalPlay({ sim, audio, player, story, lines, inventory, hotspots, conversation, portraits,
     journal, panel: journalPanel });
   journalPlay.onToast = say;
+  // the clue's toast after Jan's remark about it (drawn over it, neither could be read)
+  journalPlay.canToast = () => !remarks.busy && !conversation.active && !items.busy && !title?.open;
   // one book open at a time: the journal shuts the satchel (the satchel shuts it: frame())
-  journalPlay.beforeOpen = () => { if (items.satchelOpen) { if (items.satchelMode !== 'browse') return false; items.closeSatchel(true); } return true; };
+  journalPlay.beforeOpen = () => { if (sleep.busy || title?.open) return false; if (items.satchelOpen) { if (items.satchelMode !== 'browse') return false; items.closeSatchel(true); } return true; };
   conversation.onOpened = (c, isStory) => {
     const sp = story.cast.get(c.id);
     if (isStory && sp) journal.meet(sp, c.id);
@@ -262,25 +269,32 @@ async function bootstrap() {
 
   // Sleep (M4, src/game/sleep.ts): his bed skips to matins, then the game saves.
   const sleep = new Sleep({ sim, renderer: threeRenderer, player, gates, riding, horses, story }, app);
-  sleep.onToast = say;
-  sleep.free = () => !conversation.active && !items.satchelOpen && !journalPlay.open && !items.busy
+  sleep.onToast = (id) => (id === 'jan.sleep.vespers' ? sayHint(id) : say(id));
+  sleep.free = () => !conversation.active && !items.satchelOpen && !journalPlay.open && !items.busy && !title?.open
     && (opening.phase === 'done' || opening.phase === 'resume');
+  // the vespers thought: when nothing else is said over him
+  sleep.canRemark = () => opening.phase === 'done' && !title?.open && toast.quietFor > HINT_QUIET_S && !remarks.busy
+    && !conversation.active && !items.satchelOpen && !journalPlay.open && !riding.mounted;
   sleep.beforeSkip = () => { items.restore(null, items.selectedId); if (journalPlay.open) journalPlay.close(); };
+  items.blocked = () => sleep.busy || !!title?.open;
 
   // The save slot and autosave (M4, src/game/save.ts); only a game begun from the title screen saves.
   const slot = new SaveSlot();
   const saveDeps: SaveDeps = { sim, renderer: threeRenderer, horses, story, player, gates, riding, opening,
-    journal: journalPlay, items, hotspots };
+    journal: journalPlay, items, hotspots, sleep, knownItems: new Set(itemsData.items.map((i) => i.id)) };
   const quietForSave = () => !title?.open && (opening.phase === 'done' || opening.phase === 'resume')
     && !conversation.active && !items.satchelOpen && !journalPlay.open && !items.busy && !sleep.busy
     && riding.status !== 'mounting' && riding.status !== 'dismounting' && riding.status !== 'approach'
     && sim.controlState(player.jan.id)?.phase !== 'SCRIPT';
-  const autosave = new AutoSave(slot, () => gatherSave(saveDeps), quietForSave, () => Object.fromEntries(journalPlay.pictures));
+  const autosave = new AutoSave(slot, () => gatherSave(saveDeps), quietForSave,
+    () => ({ serial: journalPlay.picturesSerial, get: () => Object.fromEntries(journalPlay.pictures) }));
   const savedMark = document.createElement('div');
   savedMark.className = 'saved-mark';
   savedMark.textContent = L('ui.save.saved');
   app.appendChild(savedMark);
   autosave.onSaved = () => { savedMark.classList.remove('show'); void savedMark.offsetWidth; savedMark.classList.add('show'); };
+  autosave.onFailed = () => sayHint('ui.save.failed');
+  autosave.onOtherTab = () => sayHint('ui.save.othertab');
   sleep.afterSkip = () => { autosave.now('sleep', true); };
   conversation.onClosed = () => autosave.request('conversation');
   {
@@ -308,38 +322,55 @@ async function bootstrap() {
     setTimeout(() => f.remove(), 1600);
   };
   const newGame = () => {
-    slot.clear();
+    slot.clear(); // the save and the old game's portraits
+    try { sessionStorage.removeItem(LOAD_FAILED_KEY); } catch { /* blocked */ }
     beginPlay();
     const q = opening.start(wagon, app);
     const v = opening.firstView();
     threeRenderer.snapTo(v.x, v.z, v.zoom, q);
     story.setStart(sim.clockHours, sim.simTimeHours);
   };
+  /** "Day 2, at matins, at my lodging" (or without the place, if he is at no named one). */
+  const saveInfo = (d: SaveData) => {
+    const day = String(GameStory.dayFrom(d.story.start, d.clock)), time = timeText(d.hour);
+    const where = journal.placeName(journal.placeAt(d.jan.x, d.jan.z));
+    return fill(where ? 'ui.title.continue.info' : 'ui.title.continue.info.nowhere', { day, time, where });
+  };
+  /** Continue: the save applied first; only if all of it took does play (and autosave) begin.
+   *  A throw (the story cannot take the saved state, a damaged save): the slot is left as it
+   *  is, the failure noted for this session, and the page reloads to the title, which says so. */
   const continueGame = (data: SaveData) => {
+    try {
+      applySave(saveDeps, data);
+    } catch (err) {
+      console.error('[save] the saved game could not be loaded', err);
+      try { sessionStorage.setItem(LOAD_FAILED_KEY, String(data.savedAt)); } catch { /* blocked */ }
+      title?.close();
+      location.reload();
+      return;
+    }
+    journalPlay.loadPictures(slot.readPortraits());
     beginPlay();
-    applySave(saveDeps, data);
-    for (const [k, v] of Object.entries(slot.readPortraits())) if (typeof v === 'string' && v.startsWith('data:image/')) journalPlay.pictures.set(k, v);
-    journalPlay.refresh();
     fadeIn();
+    toast.show(saveInfo(data)); // where he was, for a player coming back to it
   };
   if (titleMode) {
     const read = slot.read();
-    const data = read.status === 'ok' ? read.data : null;
-    let info: string | null = null;
-    if (data) {
-      const st = data.story.start;
-      const day = 1 + Math.floor((st.hour + data.clock - st.clock) / 24);
-      const where = journal.placeName(journal.placeAt(data.jan.x, data.jan.z));
-      info = fill('ui.title.continue.info', { day: String(day), time: timeText(data.hour), where });
-    }
+    let data = read.status === 'ok' ? read.data : null;
+    let failed = false;
+    try { failed = !!data && sessionStorage.getItem(LOAD_FAILED_KEY) === String(data.savedAt); } catch { /* blocked */ }
+    // a save of another story build: offered only if this story can take its ink state
+    const old = read.status === 'old' || (!!data && !failed && data.story.build !== story.build && !story.canLoad(data.story.ink));
+    if (failed || old) data = null;
     sim.holdClock();
     document.body.classList.add('in-title');
     sim.setTime(10); // the town by day behind the title (New game and Continue set the clock)
     threeRenderer.snapTo(-10, -20, 62, 0); // the market and the town hall, behind the title
     title = new TitleScreen(app, {
-      continueInfo: info,
-      note: !slot.storage ? L('ui.title.nostorage') : read.status === 'bad' || read.status === 'old' ? L('ui.title.badsave') : null,
-      wouldLose: !!data,
+      continueInfo: data ? saveInfo(data) : null,
+      note: !slot.storage ? L('ui.title.nostorage') : failed ? L('ui.title.loadfailed') : old ? L('ui.title.oldsave')
+        : read.status === 'bad' ? L('ui.title.badsave') : null,
+      wouldLose: read.status !== 'none',
       sound: () => !audio.isMuted, music: () => audio.musicOn && !audio.isMuted,
     });
     title.onNew = newGame;
@@ -426,7 +457,8 @@ async function bootstrap() {
   function handleSelection(screenX: number, screenY: number, run = false) {
     audio.init();
     if (conversation.tapGuard) return; // the rest of the click (or double-click) on Talk
-    if (title?.open || sleep.busy) return;
+    if (title?.open || (sleep.busy && sleep.phase !== 'tobed')) return;
+    sleep.cancel(); // on his way to bed: a tap sends him elsewhere instead
     if (journalPlay.open) { journalPlay.close(); return; } // a tap beside the book closes it
     if (items.satchelOpen) { if (items.satchelMode === 'browse') items.closeSatchel(); return; } // a tap beside it closes it
     if (conversation.open) { conversation.advance(); return; } // a tap on the town goes on too
@@ -556,6 +588,8 @@ async function bootstrap() {
     // The title screen and a night's sleep take every key.
     if (title?.open) { title.key(e); return; }
     if (sleep.busy && sleep.phase !== 'tobed') return;
+    // On his way to bed: Esc calls it off (WASD does too: he is steered); the books stay shut.
+    if (sleep.phase === 'tobed' && plain && e.key === 'Escape') { sleep.cancel(); sim.stopControlled(player.jan.id); return; }
     // The journal open: Esc or J close it, the arrows (or 1-3) turn to a tab; nothing else acts.
     const journalKey = plain && (e.key === 'j' || e.key === 'J');
     if (journalPlay.open) {
@@ -662,6 +696,7 @@ async function bootstrap() {
     riding.update(dt);
     // The journal and the satchel: one open at a time; sleep; autosave at quiet moments.
     if (journalPlay.open && items.satchelOpen) journalPlay.close();
+    journalPlay.update(); // a clue's toast, once his remark is over
     sleep.update(dt);
     autosave.update(dt);
 
@@ -894,22 +929,33 @@ async function bootstrap() {
         gather: () => gatherSave(saveDeps),
         write: () => { const d = gatherSave(saveDeps); return slot.write(d) ? d : null; },
         read: () => slot.read(),
-        apply: (d) => applySave(saveDeps, d),
+        apply: (d) => {
+          // mid-play (a check): what is open is put away first, as the title screen has it
+          if (conversation.active) conversation.close();
+          if (journalPlay.open) journalPlay.close();
+          sleep.cancel();
+          card.hide(); toast.hide();
+          applySave(saveDeps, d);
+        },
         clear: () => slot.clear(),
         quiet: () => quietForSave(),
-        auto: () => ({ enabled: autosave.enabled, count: autosave.count, lastReason: autosave.lastReason, waiting: autosave.waiting }),
+        auto: () => ({ enabled: autosave.enabled, count: autosave.count, lastReason: autosave.lastReason, waiting: autosave.waiting,
+          failures: autosave.failures }),
+        valid: (d) => validSave(d),
+        hints: () => ({ journal: journalPlay.hinted, items: items.hinted, ride: riding.hinted, remindedDay: sleep.remindedDay }),
         advance: (secs) => autosave.debugAdvance(secs),
         portraits: () => Object.keys(slot.readPortraits()),
       },
       sleep: {
         request: () => sleep.request(),
+        cancel: () => sleep.cancel(),
         night: () => sleep.debugNight(),
         state: () => ({ phase: sleep.phase, nights: sleep.nights, lastSkip: sleep.lastSkip, atHome: sleep.atHome,
           button: sleep.button.style.display !== 'none' && sleep.button.isConnected }),
         button: () => { const r = sleep.button.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; },
       },
       title: () => (title ? { open: title.open, continue: title.centre('continue'), new: title.centre('new'),
-        settings: title.centre('settings'), newLabel: title.newLabel } : null),
+        settings: title.centre('settings'), keep: title.centre('keep'), newLabel: title.newLabel, note: title.note } : null),
       clock: () => ({ clock: sim.clockHours, hour: sim.simTimeHours, day: story.dayAt(sim.clockHours), held: sim.clockHeld,
         start: story.startPoint }),
       // Riding (stable plan M6, scripts/ride_check.mjs)

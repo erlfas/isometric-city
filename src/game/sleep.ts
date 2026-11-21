@@ -2,7 +2,7 @@ import type { SimulationEngine } from '../engine/simulation';
 import type { ThreeIsometricRenderer } from '../engine/three-renderer';
 import type { Horses } from '../engine/horses';
 import { JAN_HOME, type Player } from './player';
-import { MATINS, type Gates } from './gates';
+import { COMPLINE, MATINS, type Gates } from './gates';
 import type { Riding } from './riding';
 import type { GameStory } from './story';
 import { L } from './lines';
@@ -17,7 +17,12 @@ import { L } from './lines';
  * pass has run out, the wagon and the stable are placed from the clock (wagon.ts, horses.ts: a
  * clock jump re-places every horse and drops the crew's jobs), and Siwek, if Jan had him out,
  * was fetched home in the night (riding.restore with `fetched`, "dark": the stablemaster has
- * words about it). The item in hand goes back into the satchel.
+ * words about it; saddled at the yard and never taken, he is simply put away). The item in hand
+ * goes back into the satchel.
+ *
+ * Finding it: at vespers, once a day, Jan thinks of his bed and where his lodging is (if he is
+ * not there). The walk to bed is called off by a click elsewhere, WASD, a book or a talk; the
+ * button's refusal says why (not here, not yet, not now).
  */
 /** Fade out / in (s). */
 const FADE_OUT = 1.0, FADE_IN = 1.6;
@@ -45,6 +50,14 @@ export class Sleep {
   /** After the jump, before the fade in (the save). */
   afterSkip: (() => void) | null = null;
   onToast: ((id: string) => void) | null = null;
+  /** Nothing else is being said or shown now (the vespers thought waits for it). */
+  canRemark: () => boolean = () => true;
+  /** The day of the last vespers thought (kept with the save: not twice an evening). */
+  remindedDay = 0;
+  /** The button is showing (its style is written only when this changes). */
+  private shown = false;
+  /** body.in-sleep is set. */
+  private marked = false;
 
   private sim: SimulationEngine;
   private renderer: ThreeIsometricRenderer;
@@ -76,22 +89,37 @@ export class Sleep {
   }
 
   /** Jan is in his own lodging. */
-  get atHome(): boolean { return this.sim.controlState(this.player.jan.id)?.inside === JAN_HOME; }
+  get atHome(): boolean { return this.sim.insideParcel(this.player.jan.id) === JAN_HOME; }
+
+  /** Once a day at vespers, out of his lodging: Jan's thought about his bed and where it is
+   *  (when nothing else is being said: `canRemark`). */
+  private vespers(bedtime: boolean): void {
+    const h = this.sim.simTimeHours;
+    if (!bedtime || h < SLEEP_FROM || h >= COMPLINE) return;
+    const day = this.story.dayAt(this.sim.clockHours);
+    if (day === this.remindedDay || !this.canRemark()) return;
+    this.remindedDay = day;
+    if (!this.atHome) this.onToast?.('jan.sleep.vespers');
+  }
 
   get busy(): boolean { return this.phase !== 'idle'; }
 
   /** The hour for bed: vespers to matins. */
   get bedtime(): boolean { const h = this.sim.simTimeHours; return h >= SLEEP_FROM || h < MATINS; }
 
-  /** The button (or the debug hook): to bed, then the night. */
+  /** The button (or the debug hook): to bed, then the night. Refused with the reason. */
   request(): boolean {
     if (this.phase !== 'idle') return false;
-    if (!this.atHome || !this.free() || !this.bedtime) { this.onToast?.('ui.sleep.busy'); return false; }
-    if (!this.player.restInBed()) { this.onToast?.('ui.sleep.busy'); return false; }
+    if (!this.atHome) { this.onToast?.('ui.sleep.nothere'); return false; }
+    if (!this.bedtime) { this.onToast?.('ui.sleep.notyet'); return false; }
+    if (!this.free() || !this.player.restInBed()) { this.onToast?.('ui.sleep.busy'); return false; }
     this.phase = 'tobed';
     this.t = 0;
     return true;
   }
+
+  /** Called off on the way to bed (a click elsewhere, WASD, a book opened). */
+  cancel(): void { if (this.phase === 'tobed') this.phase = 'idle'; }
 
   private inBed(): boolean {
     const s = this.sim.controlState(this.player.jan.id);
@@ -99,13 +127,20 @@ export class Sleep {
   }
 
   update(dt: number): void {
-    this.button.style.display = this.phase === 'idle' && this.bedtime && this.atHome && this.free() ? '' : 'none';
+    // the books and the satchel's button are put away while he goes to bed and sleeps
+    if (this.busy !== this.marked) { this.marked = this.busy; document.body.classList.toggle('in-sleep', this.marked); }
+    const bedtime = this.bedtime;
+    this.vespers(bedtime);
+    // (atHome reads the sim's control state: only asked when the hour is right)
+    const show = this.phase === 'idle' && bedtime && this.free() && this.atHome;
+    if (show !== this.shown) { this.shown = show; this.button.style.display = show ? '' : 'none'; }
     if (this.phase === 'idle') return;
     this.t += dt;
     if (this.phase === 'tobed') {
       const s = this.sim.controlState(this.player.jan.id);
-      // sent elsewhere (a click, WASD), or he cannot get there: no sleep
-      if (!s || s.inside !== JAN_HOME || s.manual || s.state !== 'SLEEPING' || this.t > TO_BED_S) { this.phase = 'idle'; return; }
+      // sent elsewhere (a click, WASD), a book or a conversation opened, or he cannot get
+      // there: no sleep
+      if (!this.free() || !s || s.inside !== JAN_HOME || s.manual || s.state !== 'SLEEPING' || this.t > TO_BED_S) { this.phase = 'idle'; return; }
       if (this.inBed() && this.t > 0.4) {
         this.phase = 'fadeout';
         this.t = 0;
@@ -141,9 +176,11 @@ export class Sleep {
     this.gates.update();
     this.gates.restorePasses([]);
     // Siwek out (or still being brought in): by morning a groom has him home
+    // (saddled at the yard and never taken: simply put away, no words about it)
     const r = this.riding.state();
     if (r.lent || this.riding.status !== 'stable') {
-      this.riding.restore({ ...r, lent: false, mounted: false, ...(r.lent ? { fetched: true, fetchedWhy: 'dark' as const } : {}) });
+      const fetched = r.lent && !this.riding.neverTaken;
+      this.riding.restore({ ...r, lent: false, mounted: false, ready: false, ...(fetched ? { fetched: true, fetchedWhy: 'dark' as const } : {}) });
     }
     this.horses.resync();
     // he wakes in his bed (the seat setTime gave him at matins is not his bed)

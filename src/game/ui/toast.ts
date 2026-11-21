@@ -26,14 +26,20 @@ export class Toast {
     this.el = el;
   }
 
-  show(text: string, opts: { who?: Citizen; below?: boolean } = {}): void {
+  /** `hold` (s): no other toast replaces this one for that long (a hint must be read); one
+   *  that comes meanwhile is shown after it (the latest only). */
+  show(text: string, opts: { who?: Citizen; below?: boolean; hold?: number } = {}): void {
+    if (this.held > 0 && this.left > 0) { this.next = { text, opts }; return; }
     this.who = opts.who ?? this.jan;
     this.below = !!opts.below;
     this.el.textContent = text;
     this.el.style.display = '';
     this.el.style.opacity = '1';
-    this.left = SHOW;
+    this.held = opts.hold ?? 0;
+    this.left = Math.max(SHOW, this.held + 0.6);
   }
+  private held = 0;
+  private next: { text: string; opts: { who?: Citizen; below?: boolean; hold?: number } } | null = null;
 
   get text(): string | null { return this.left > 0 ? this.el.textContent : null; }
 
@@ -45,10 +51,16 @@ export class Toast {
   hide(): void {
     if (this.left > 0) this.quiet = 0;
     this.left = 0;
+    this.held = 0;
+    this.next = null;
     this.el.style.display = 'none';
   }
 
   update(renderer: ThreeIsometricRenderer, dt: number): void {
+    if (this.held > 0) {
+      this.held -= dt;
+      if (this.held <= 0 && this.next) { const n = this.next; this.next = null; this.show(n.text, n.opts); }
+    }
     if (this.left <= 0) { this.quiet += dt; return; }
     this.left -= dt;
     if (this.left <= 0) { this.el.style.display = 'none'; this.quiet = 0; return; }

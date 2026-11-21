@@ -1541,13 +1541,18 @@ body.in-journal .satchel-btn, body.in-journal .ride-hud, body.in-journal .sleep-
 .jr-close { width: 32px; height: 32px; min-width: 0; padding: 0; background: none; border: none; box-shadow: none; color: #5a3a22; font-size: 16px; cursor: pointer; }
 .jr-body {
   flex: 1 1 auto; overflow-y: auto; padding: 10px 4px 4px;
+  scrollbar-gutter: stable both-edges; /* the two pages stay centred on the spine */
   font-family: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif; font-size: 15px; line-height: 1.45;
 }
+/* Two pages either side of the spine (the gap is the spine's width and more); an entry is
+   never split across them. One page on a narrow screen (below). */
+.jr-cols { column-count: 2; column-gap: 56px; column-fill: balance; }
+.jr-cols > * { break-inside: avoid; }
+.jr-cols > .jr-q { break-after: avoid; }
 .jr-none { color: #7a6448; font-style: italic; padding: 8px 2px; }
 .jr-q { font-family: var(--font-serif); font-weight: 700; font-size: 14px; color: #7a2a1e; margin: 10px 0 4px; letter-spacing: 0.03em; }
 .jr-q:first-child { margin-top: 0; }
 .jr-clue { padding: 6px 8px 6px 14px; border-left: 3px solid #b89b62; margin: 0 0 6px; }
-.jr-clue.key { border-left-color: #8b181b; }
 .jr-text { color: #2a1d10; }
 .jr-src { font-size: 12.5px; color: #6e5638; font-style: italic; margin-top: 2px; }
 .jr-person { display: flex; gap: 12px; padding: 8px 0; border-bottom: 1px dashed #c9b080; }
@@ -1608,10 +1613,18 @@ body.in-dialogue .sleep-btn, body.in-satchel .sleep-btn { display: none !importa
 .ts-note:empty { display: none; }
 body.in-title .satchel-btn, body.in-title .journal-btn, body.in-title .ride-hud, body.in-title .sleep-btn,
 body.in-title #nav-panel, body.in-title #touch-hint { display: none !important; }
+body.in-journal #touch-hint, body.in-satchel #touch-hint { display: none !important; }
+body.in-sleep .satchel-btn, body.in-sleep .journal-btn { display: none !important; }
+.ts-card button.ts-keep { min-height: 40px; font-size: 14px; }
+.ts-card button.ts-keep[hidden] { display: none; }
 @media (max-width: 768px), (max-height: 520px) and (orientation: landscape) {
   .journal-btn { left: 10px; bottom: 172px; width: 54px; height: 54px; }
-  .journal { width: calc(100vw - 12px); height: calc(100vh - 80px); padding: 8px 10px 10px; border-width: 4px; }
+  .journal { width: calc(100vw - 12px); height: calc(100vh - 80px); padding: 8px 10px 10px; border-width: 4px;
+    background: linear-gradient(180deg, #f6ecd2 0%, #efe2c0 100%); } /* one page: no spine */
+  .jr-cols { column-count: 1; }
+  .jr-body { scrollbar-gutter: auto; }
   .jr-head { flex-wrap: wrap; gap: 6px; }
+  .jr-close { margin-left: auto; }
   .jr-tabs { order: 3; flex-basis: 100%; }
   .jr-tab { flex: 1 1 0; }
   .jr-body { font-size: 14px; }

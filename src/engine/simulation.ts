@@ -546,7 +546,7 @@ export class SimulationEngine {
 
   /** Put a controlled citizen at a walkable point out of doors at once, even from indoors or a
    *  doorway (a save loaded). False if carried or the point is not walkable. */
-  public putControlled(id: string, x: number, z: number): boolean {
+  public putControlled(id: string, x: number, z: number, r = 4): boolean {
     const i = this.indexOf(id);
     const ag = this.agents[i];
     if (!ag || !ag.c.controlled || ag.phase === Phase.CARRIED) return false;
@@ -558,7 +558,7 @@ export class SimulationEngine {
       ag.c.state = 'RESTING';
       this.setPhase(ag, Phase.IDLE);
     }
-    return this.placeControlled(id, x, z);
+    return this.placeControlled(id, x, z, r);
   }
 
   // ---------------------------------------------------------------- controlled citizens
@@ -759,11 +759,11 @@ export class SimulationEngine {
 
   /** Put a controlled citizen down at a walkable point at once (outdoors), standing (tests: a
    *  long walk skipped). False if it is indoors, in a door leg, or the point is not walkable. */
-  public placeControlled(id: string, x: number, z: number): boolean {
+  public placeControlled(id: string, x: number, z: number, r = 4): boolean {
     const i = this.indexOf(id);
     const ag = this.agents[i];
     if (!ag || !ag.c.controlled || ag.phase === Phase.INSIDE || ag.phase === Phase.SCRIPT || ag.phase === Phase.CARRIED) return false;
-    const cell = this.nav.nearestFree(x, z, 4);
+    const cell = this.nav.nearestFree(x, z, r);
     if (cell < 0) return false;
     this.px[i] = this.ox[i] = this.nav.cx(cell);
     this.pz[i] = this.oz[i] = this.nav.cz(cell);
@@ -791,6 +791,13 @@ export class SimulationEngine {
       inside: ag.phase === Phase.INSIDE ? ag.inB?.parcelId ?? ag.inB?.name ?? '?' : null,
       running: ag.running && ag.c.isMoving === true, noClip: ag.noClip,
       state: ag.c.state ?? '', pose: ag.c.pose ?? null, slot: ag.slot?.kind ?? null };
+  }
+
+  /** The parcel a citizen is inside (null out of doors): controlState's `inside` without its
+   *  object, for a check every frame. */
+  public insideParcel(id: string): string | null {
+    const ag = this.agents[this.indexOf(id)];
+    return ag && ag.phase === Phase.INSIDE ? ag.inB?.parcelId ?? null : null;
   }
 
   /** Walking by hand: the wished velocity under avoidance, grid as walls. */

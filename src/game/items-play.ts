@@ -109,7 +109,10 @@ export class ItemPlay {
   hintReady: (() => boolean) | null = null;
   /** A hotspot's card opened (touch): the toast over Jan makes way. */
   onCard: (() => void) | null = null;
-  private hinted = false;
+  /** The items hint has been shown (kept with the save). */
+  hinted = false;
+  /** The satchel cannot be opened now (on the way to bed: sleep.ts). */
+  blocked: () => boolean = () => false;
 
   constructor(d: { sim: SimulationEngine; renderer: ThreeIsometricRenderer; audio: Soundscape; player: Player;
     story: GameStory; lines: Lines; inventory: Inventory; hotspots: Hotspots; views: ItemViews; remarks: Remarks;
@@ -148,8 +151,6 @@ export class ItemPlay {
       if (added && !this.selected) this.selected = id;
       this.refreshTiles();
     };
-    const clue = d.story.onClue;
-    d.story.onClue = (id) => { clue?.(id); };
   }
 
   get satchelOpen(): boolean { return this.satchel.open; }
@@ -160,7 +161,7 @@ export class ItemPlay {
   /** The player asks for the satchel (I / Tab, its button): not while talking or walking up to
    *  someone (a toast says so; "Show him something..." opens it in a conversation). */
   requestSatchel(): boolean {
-    if (this.satchel.open) return false;
+    if (this.satchel.open || this.blocked()) return false;
     if (this.conv.active) { this.onToast?.('ui.satchel.busy'); return false; }
     return this.openSatchel('browse');
   }
