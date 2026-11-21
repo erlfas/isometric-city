@@ -198,11 +198,12 @@ async function bootstrap() {
   // Talk greyed out (with the reason) for someone who cannot stop now.
   card.talkable = (c) => conversation.availability(c);
   // Toasts are line ids (story/lines.en.json), hints in the device's wording.
-  // A hint (hint.*) and the few toasts that teach something (sayHint) stay HINT_HOLD_S at least:
-  // another toast meanwhile waits for it.
+  // The few toasts that must be read whatever else happens (the journal hint, a save that
+  // failed: sayHint) stay HINT_HOLD_S at least: another toast meanwhile waits for it. The rest
+  // answer what the player just did and replace each other at once (the other hints already
+  // wait for a quiet moment).
   const HINT_HOLD_S = 4;
-  const say = (id: string, opts?: { who?: Citizen; below?: boolean }) =>
-    toast.show(lines.hintText(id), { ...opts, hold: id.startsWith('hint.') ? HINT_HOLD_S : 0 });
+  const say = (id: string, opts?: { who?: Citizen; below?: boolean }) => toast.show(lines.hintText(id), opts);
   const sayHint = (id: string) => toast.show(lines.hintText(id), { hold: HINT_HOLD_S });
   conversation.onToast = say;
   opening.onToast = say;
@@ -256,7 +257,7 @@ async function bootstrap() {
   const journalPanel = new JournalPanel(app);
   const journalPlay = new JournalPlay({ sim, audio, player, story, lines, inventory, hotspots, conversation, portraits,
     journal, panel: journalPanel });
-  journalPlay.onToast = say;
+  journalPlay.onToast = (id) => (id === 'hint.journal' ? sayHint(id) : say(id));
   // the clue's toast after Jan's remark about it (drawn over it, neither could be read)
   journalPlay.canToast = () => !remarks.busy && !conversation.active && !items.busy && !title?.open;
   // one book open at a time: the journal shuts the satchel (the satchel shuts it: frame())
@@ -269,7 +270,7 @@ async function bootstrap() {
 
   // Sleep (M4, src/game/sleep.ts): his bed skips to matins, then the game saves.
   const sleep = new Sleep({ sim, renderer: threeRenderer, player, gates, riding, horses, story }, app);
-  sleep.onToast = (id) => (id === 'jan.sleep.vespers' ? sayHint(id) : say(id));
+  sleep.onToast = say;
   sleep.free = () => !conversation.active && !items.satchelOpen && !journalPlay.open && !items.busy && !title?.open
     && (opening.phase === 'done' || opening.phase === 'resume');
   // the vespers thought: when nothing else is said over him
