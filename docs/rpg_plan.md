@@ -218,6 +218,7 @@ Each milestone ends playable and checked with `shoot.mjs`/`probe.mjs`, `npm run 
     - Sleep: at vespers, once a day, Jan out of his lodging thinks of his bed and where it is (the Kraków suburb outside the Kraków Gate); the button's refusal says why (not here / not before vespers / not now). The walk to bed is called off by a tap, Esc, WASD, or anything opening; the journal and satchel stay shut (their buttons hidden) while he goes to bed and sleeps.
     - Riding: a save while Siwek is saddled loads him ready at the yard (`RideState.ready`); a night with him saddled and never taken puts him away without the stablemaster's "after dark"; `restore` sets the gates' state, so no false "the gates are shutting".
     - Journal: two pages either side of the spine (one, without the spine, on narrow screens; the close button top right), the touch banner hidden while a book is open, the book opens on the tab with the new entries, the red key-clue bar dropped (it told which clues matter). The portraits are looked for only when one was drawn or someone met.
+    - Checks: save_check (desktop, phone, vespers), jan_check, dialogue_check, items_check, ride_check all OK; `perf.mjs` vs `3be97e8`: 66 / 82 / 227 draw calls both (fps 145 / 112 / 79 vs 143 / 115 / 80, noise).
     - Not done: the title town still stands still (the clock held; an animated crowd with the clock frozen is more than a fix); the walk to bed is not faster.
 
 ### M5 — Story controls
