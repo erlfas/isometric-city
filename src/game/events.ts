@@ -42,8 +42,11 @@ import { L } from './lines';
  * under way is derived again from the clock, and its people are seated at their places.
  */
 
-export type EventId = 'E2' | 'E3' | 'E4' | 'E5' | 'E7';
-export const EVENT_IDS: EventId[] = ['E2', 'E3', 'E4', 'E5', 'E7'];
+/** The case's events, and the vigil by the body before the funeral: V1 the priest by day (so he
+ *  can be talked to: the Fara has no interior and he would be out of reach in it), V2 Agnieszka
+ *  praying by the body at vespers (case section 4). */
+export type EventId = 'E2' | 'E3' | 'E4' | 'E5' | 'E7' | 'V1' | 'V2';
+export const EVENT_IDS: EventId[] = ['E2', 'E3', 'E4', 'E5', 'E7', 'V1', 'V2'];
 
 export interface EventsState {
   done: string[];
@@ -101,7 +104,7 @@ export const FUNERAL = {
   bier: { x: 133.3, z: 33.9 },
   priest: { x: 133.3, z: 32.3 },
   graveHoly: { x: 121.5, z: 33.0 },
-  graveWall: { x: 147.0, z: 41.5 },
+  graveWall: { x: 112.5, z: 26.5 },
 };
 /** The council before the town hall's arcade: the wójt's place and where the ring faces. */
 export const COUNCIL = { head: { x: -1.6, z: 6.0 }, centre: { x: -1.6, z: 8.6 } };
@@ -143,14 +146,21 @@ export class StoryEvents {
     this.conversation = d.conversation; this.story = d.story; this.cast = d.cast;
     const flagBy = (f: string, t: number) => this.flagAt[f] !== undefined && this.flagAt[f] < t;
     this.defs = [
-      { id: 'E2', call: 7.2, start: 9, end: 10.5, repeat: false, applies: (day) => day === 2 },
-      { id: 'E3', call: 17.2, start: 18, end: 20.5, repeat: false,
+      { id: 'E2', call: 6.8, start: 9, end: 10.5, repeat: false, applies: (day) => day === 2 },
+      { id: 'E3', call: 15.5, start: 18, end: 20.5, repeat: false,
         applies: (_day, t0) => flagBy('asked_leaves', t0) && !this.story.flags.has('e3_done') },
-      { id: 'E4', call: 17.4, start: 18, end: 19.5, repeat: false,
-        applies: (_day, t0, t1) => !this.running.has('E3') && (flagBy('kesselhut_knows_friars', t1 - 0.5)
+      // (he lives inside the walls and Jan's lodging is outside them: told in E3, he goes the
+      // next evening; a walk across the town takes the sim an hour or two)
+      { id: 'E4', call: 16, start: 18, end: 19.5, repeat: false,
+        applies: (_day, t0) => !this.running.has('E3') && (flagBy('kesselhut_knows_friars', t0)
           || (this.clueAt('C12') !== null && this.clueAt('C12')! + 24 <= t0)) },
-      { id: 'E5', call: 17.2, start: 18, end: 21, repeat: true, applies: (_day, t0) => flagBy('bartosz_pressed', t0) },
+      // he leaves the mill at 17:00 whatever his walk: the mill is empty from then
+      { id: 'E5', call: 17, start: 17, end: 21, repeat: true, applies: (_day, t0) => flagBy('bartosz_pressed', t0) },
       { id: 'E7', call: 14.0, start: 15, end: 16.5, repeat: true, applies: (day) => day >= 3 },
+      { id: 'V1', call: 7.5, start: 8, end: 19, repeat: true,
+        applies: () => !this.story.flags.has('e2_buried') && !this.running.has('E2') },
+      { id: 'V2', call: 17.2, start: 18, end: 19, repeat: true,
+        applies: () => !this.story.flags.has('e2_buried') && !this.running.has('E2') },
     ];
     // when the trigger flags were set (the rule "the first evening after ...")
     const was = this.story.onFlag;
@@ -225,7 +235,8 @@ export class StoryEvents {
     else if (def.id === 'E3') this.castVisit(r);
     else if (def.id === 'E4') this.castFriary(r);
     else if (def.id === 'E5') this.castTavern(r);
-    else this.castCouncil(r);
+    else if (def.id === 'E7') this.castCouncil(r);
+    else this.castVigil(r, def.id === 'V1' ? 'priest' : 'agnieszka');
     for (const m of r.members) m.leave = Math.max(this.clockOf(day, def.call), t0 - this.sim.travelHours(m.i, m.loc) - 0.15);
     this.log.push({ key, what: 'start', clock });
     this.onChange?.(key, true);
@@ -272,8 +283,8 @@ export class StoryEvents {
   /** Everyone of an event under way put at their place now (a load, a jump into it). */
   private seatAll(r: Running, clock: number): void {
     if (clock < r.t0) {
-      // still gathering: those who would have set off are on their way
-      for (const m of r.members) if (clock >= m.leave) this.send(m, r);
+      // still gathering: those who would have set off by now are there already (early)
+      for (const m of r.members) if (clock >= m.leave) { this.send(m, r); this.sim.seatOverride(m.i); }
       return;
     }
     if (r.id === 'E2' && clock >= this.clockOf(r.day, E2_BURIAL)) this.toGrave(r);
@@ -428,6 +439,16 @@ export class StoryEvents {
     });
   }
 
+  /** The vigil by the bier: the priest at its head (by day), Agnieszka beside it (at vespers). */
+  private castVigil(r: Running, who: 'priest' | 'agnieszka'): void {
+    const i = this.cast.index(who), B = FUNERAL.bier;
+    if (i < 0) return;
+    const p = this.spots([who === 'priest' ? FUNERAL.priest : { x: B.x + 1.0, z: B.z + 1.3 }])[0];
+    const m = this.member(i, 'lead', this.pt(p), 'PRAYING', who === 'priest' ? 'Keeping vigil by the dead scribe' : 'Praying by her master',
+      B, 'idle');
+    if (m) { m.nextGesture = 2 + Math.random() * 6; r.members.push(m); }
+  }
+
   // ---------------------------------------------------------------- while it runs
 
   private tend(r: Running, dt: number): void {
@@ -472,6 +493,7 @@ export class StoryEvents {
   }
 
   private gestureFor(r: Running, m: Member): string {
+    if (r.id === 'V1' || r.id === 'V2') return 'cross';
     if (r.id === 'E2') return m.role === 'lead' ? 'cross' : Math.random() < 0.6 ? 'cross' : 'nod';
     if (r.id === 'E4') return m.role === 'lead' ? (Math.random() < 0.5 ? 'point' : 'shrug') : 'turn_away';
     return m.role === 'lead' ? 'point' : Math.random() < 0.6 ? 'nod' : 'shrug';

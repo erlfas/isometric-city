@@ -37,6 +37,6 @@
     { "id": "grave_holy", "kind": "fixed", "name": "spot.grave.holy.name", "inline": "spot.grave.holy.inline", "model": "spot_grave", "if": "buried_holy",
       "at": [121.5, 0, 33.0], "yaw": 0.3 },
     { "id": "grave_wall", "kind": "fixed", "name": "spot.grave.wall.name", "inline": "spot.grave.wall.inline", "model": "spot_grave", "if": "buried_wall",
-      "at": [147.0, 0, 41.5], "yaw": -0.2 }
+      "at": [112.5, 0, 26.5], "yaw": 0.75 }
   ]
 }
