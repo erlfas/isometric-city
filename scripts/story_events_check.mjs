@@ -171,7 +171,7 @@ if (!only || only.includes('E2')) {
   // the body in the Fara's porch on day 1, looked at: C3; the priest then buries him in holy ground
   await scene('cam=133.3,34,9,0&day=1&hour=12', async ({ g, ev, page, shot }) => {
     const s = await ev();
-    ok(run(s)?.id === 'V1' && run(s).members[0].there, 'day 1: the priest keeps vigil by the bier');
+    ok(run(s, 'V1')?.members[0].there, 'day 1: the priest keeps vigil by the bier');
     await shot('body_at_fara.png');
     await g('__lublin.game.teleport(133.3, 35.4)');
     await g('__lublin.game.lookAt("body", false)');

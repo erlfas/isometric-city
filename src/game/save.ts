@@ -129,7 +129,7 @@ export function validSave(d: unknown): d is SaveData {
   if (s.remindedDay !== undefined && !num(s.remindedDay)) return false;
   const ev = s.events;
   if (ev !== undefined && (!ev || typeof ev !== 'object' || !strs(ev.done) || !ev.flagAt || typeof ev.flagAt !== 'object'
-    || !Object.values(ev.flagAt).every((t) => num(t) && t >= 0))) return false;
+    || !Object.values(ev.flagAt).every(num))) return false;
   if (s.cast !== undefined && (!s.cast || typeof s.cast !== 'object' || !Object.values(s.cast).every(str))) return false;
   try { JSON.parse(st.ink); } catch { return false; }
   return true;

@@ -23,11 +23,13 @@ import { L } from './lines';
  * - E3 (the first evening after Jan asks about the missing leaves, flag `asked_leaves`):
  *   Kesselhut waits at Jan's lodging from vespers to 20:30 and walks up to him when he comes
  *   (Ink `kesselhut`, `e3_now`); every evening until Ink sets `e3_done`.
- * - E4 (the vespers after Kesselhut learns of the friars, `kesselhut_knows_friars`, or a day
- *   after Jan found C12): Kesselhut asks Brother Wincenty at the friary gate for "the scribe's
- *   things" and is refused; Jan near enough sees it (flag `e4_seen`).
+ * - E4 (the vespers after the evening Kesselhut learns of the friars, `kesselhut_knows_friars`,
+ *   or a day after Jan found C12): Kesselhut asks Brother Wincenty at the friary gate for "the
+ *   scribe's things" and is refused; Jan near enough sees it (flag `e4_seen`).
  * - E5 (each evening once Bartosz has been asked about the purse, `bartosz_pressed`): Bartosz
- *   drinks at Dorota's from vespers to compline; the mill stands empty.
+ *   leaves the mill at 17:00 and drinks at Dorota's until compline; the mill stands empty.
+ * - V1 / V2, the vigil by the bier until the funeral: the priest by day (8-19; the Fara has no
+ *   interior, so in it he could not be talked to), Agnieszka praying at vespers (18-19).
  * - E7, the council (day 3 at nones, then daily): the wójt, Kesselhut and six councillors sit
  *   before the town hall's arcade until 16:30 (`council_now`; the accusation is M6).
  *

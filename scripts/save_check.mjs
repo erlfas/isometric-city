@@ -584,8 +584,43 @@ async function vespers() {
   await run.browser.close();
 }
 
+// ======================================================================== events (M5)
+async function events() {
+  console.log('== events (M5): a save mid-funeral (day 2, 9:20) and one with E3 pending, reload, Continue');
+  const run = await openPage(url, 'day=2&story=asked_leaves,bartosz_pressed&hour=9.3', { width: 1280, height: 800, settleMs: 800 });
+  const { page, problems, failed } = run;
+  const { g, shot } = helpers(page);
+  const ev0 = await g('__lublin.game.story.events()');
+  const e2 = ev0.running.find((r) => r.id === 'E2');
+  ok(e2 && e2.members.filter((m) => m.there).length >= e2.members.length * 0.9, 'E2 under way, everyone at the bier');
+  const s1 = await g('__lublin.game.save.write()');
+  ok(s1?.events && s1.events.flagAt.asked_leaves !== undefined && s1.cast?.cit_1382 === 'kesselhut', 'the save holds the events and the cast');
+  await page.evaluate(() => { location.hash = '#title'; });
+  await page.reload();
+  await page.waitForFunction(() => window.__lublin?.ready === true, null, { timeout: 120000 });
+  await page.waitForTimeout(600);
+  const t = await g('__lublin.game.title()');
+  ok(t?.open && !t.continue.disabled, 'Continue offered');
+  await page.mouse.click(t.continue.x, t.continue.y);
+  await page.waitForTimeout(800);
+  const ev1 = await g('__lublin.game.story.events()');
+  const r = ev1.running.find((q) => q.id === 'E2');
+  ok(ev1.day === 2 && r && r.phase !== 'grave', `after Continue: day 2, the funeral's service (${ev1.day}, ${r?.phase})`);
+  ok(r && r.members.filter((m) => m.there).length >= r.members.length * 0.9, `after Continue: seated at the bier (${r?.members.filter((m) => m.there).length}/${r?.members.length})`);
+  const s2 = await g('__lublin.game.save.gather()');
+  ok(JSON.stringify(s2.events) === JSON.stringify(s1.events), `the events the same (${JSON.stringify(s1.events)} / ${JSON.stringify(s2.events)})`);
+  ok(JSON.stringify(s2.cast) === JSON.stringify(s1.cast), 'the cast the same');
+  const names = await g('__lublin.game.story.cast().map((c) => c.name).join(", ")');
+  ok(/Henryk Kesselhut/.test(names) && /Father Tomasz/.test(names), `the cast's names (${names})`);
+  ok(!(await g('__lublin.game.hotspotPlacements("body")'))[0].hidden, 'the bier there');
+  await shot('events_continued.png');
+  if (failed()) fail(`page errors: ${problems.filter((p) => !p.includes('(ignored)')).join(' | ')}`);
+  await run.browser.close();
+}
+
 if (!only || only === 'desktop') await desktop();
 if (!only || only === 'phone') await phone();
 if (!only || only === 'vespers') await vespers();
+if (!only || only === 'events') await events();
 console.log(fails.length ? `save_check: FAIL (${fails.length})` : 'save_check: OK');
 process.exit(fails.length ? 1 : 0);
