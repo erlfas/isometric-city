@@ -174,6 +174,11 @@ export interface RideDebug {
   measure(ts: number[]): { buildMs: number; threshold: number; rows: Record<string, unknown>[] };
   /** The hitching posts: the place a horse tied there stands (null: no room), the gate they serve. */
   posts(): { id: string; x: number; z: number; rideable: boolean; place: { x: number; z: number; yaw: number } | null; gate: string | null }[];
+  /** The route he is following (x, z pairs). */
+  route(): number[];
+  /** In the saddle: ride to the door of the building with doors nearest (x, z) (the door
+   *  rideTo picks for a click on its middle); that door. */
+  rideToBuilding(x: number, z: number): { ok: boolean; b: string; door: { x: number; z: number; ax: number; az: number; nx: number; nz: number } } | null;
   /** Step the game (no frames) up to secs, or until `until(state)`: seconds taken, -1 if never. */
   step(secs: number, until?: (s: ReturnType<Riding['debugState']>) => boolean): number;
   horseScreen(): { x: number; y: number } | null;

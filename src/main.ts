@@ -181,8 +181,7 @@ async function bootstrap() {
   card.onTalk = (c) => {
     card.hide();
     audio.init();
-    if (riding.status === 'mounted') { riding.dismount(() => { conversation.talkTo(c); }); return; }
-    if (riding.mounted) return;
+    if (riding.mounted) { riding.whenDown(() => { conversation.talkTo(c); }); return; }
     conversation.talkTo(c);
   };
   // Talk greyed out (with the reason) for someone who cannot stop now.
@@ -221,10 +220,13 @@ async function bootstrap() {
   rideHud.onFaster = () => riding.faster();
   riding.onToast = say;
   riding.paused = () => conversation.open || items.satchelOpen;
+  // A click on the horse or M: a walk to a hotspot or a reach is called off first.
+  riding.beforeMount = () => items.yieldToRide();
   riding.onStatus = (s) => {
     rideHud.show(s === 'mounted');
     rideHud.setGait(riding.gait);
     story.setVariable('horse_state', riding.storyState);
+    story.setVariable('horse_fetched', riding.fetchedWhy);
   };
 
   // The bells ring (the HUD shows which); no chronicle line for each.
@@ -777,6 +779,14 @@ async function bootstrap() {
           return { buildMs: +m.buildMs.toFixed(0), threshold: m.threshold, rows: m.measure(plan, seeds, ts, places) };
         },
         posts: () => riding.debugPosts(),
+        route: () => riding.debugRoute(),
+        rideToBuilding: (x, z) => {
+          const b = sim.buildings.all.filter((q) => q.doors.length).sort((p, q) => Math.hypot(p.x - x, p.z - z) - Math.hypot(q.x - x, q.z - z))[0];
+          if (!b) return null;
+          const ok = riding.rideTo(b.x, b.z, b);
+          const d = [...b.doors].sort((p, q) => Math.hypot(p.ax - b.x, p.az - b.z) - Math.hypot(q.ax - b.x, q.az - b.z))[0];
+          return { ok, b: b.name, door: { x: d.x, z: d.z, ax: d.ax, az: d.az, nx: d.nx, nz: d.nz } };
+        },
         step: (secs, until) => {
           const v = [0, 0, 0, 0];
           for (let k = 0; k < secs * 20; k++) {

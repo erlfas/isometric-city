@@ -14,38 +14,54 @@ import { RideMap, GATE_R, type GateLine } from './ride-map';
  *
  * Getting him: the stablemaster's conversation (story/stablemaster.ink, Ink `horse("lend")`)
  * lends him free; a groom fetches him, ties him at the yard's post and saddles him (the
- * crew's request, stable-crew.ts), and he is ready. `horse("return")` hands him back (a groom
- * leads him home from wherever he stands). Debug: hash `ride=1` (Jan beside him saddled at the
- * yard post), `ride=mounted`.
+ * crew's request, stable-crew.ts; a toast when the groom has him on the rope), and he is
+ * ready. `horse("return")` hands him back: a groom leads him home from wherever he stands,
+ * along a horse route on the ride map (crew request `via`), never through a town gate. Asked
+ * for again while a groom is still bringing him in, he is saddled where the groom meets him and
+ * led to the yard post. Debug: hash `ride=1` (Jan beside him saddled at the yard post),
+ * `ride=mounted`.
  *
  * Mounting: a click / tap on the horse walks Jan to its near (left) side (the off side if that
- * is walled), then MOUNT_S s: hands to the pommel, foot in the stirrup (gesture `mount`), up
- * and over into the ride pose. In the saddle Jan is CARRIED (simulation.ts): each frame he is
- * put on the saddle (hips at it, as the wagon's postilion), his body tipping with the horse's
- * pitch (Citizen.ridePitch). Getting down (M, the HUD's button, a tap on Jan, clicking a door,
- * the card's Talk) is the same move backwards, ending on the near side.
+ * is walled, or the post is there), then MOUNT_S s: hands to the pommel, foot in the stirrup
+ * (gesture `mount`), up and over into the ride pose. A walk to a hotspot or a reach is called
+ * off first (beforeMount, items-play.ts). In the saddle Jan is CARRIED (simulation.ts): each
+ * frame he is put on the saddle (hips at it, as the wagon's postilion), his body tipping with
+ * the horse's pitch (Citizen.ridePitch). Getting down (M, the HUD's button, a tap on Jan,
+ * clicking a door, the card's Talk) is the same move backwards, ending on the near side.
  *
  * In the saddle: a click plans a horse route (ride-map.ts: rideable = clearance >= THRESHOLD,
  * outside the walls, off the footbridge and the quarry benches) at the gait chosen; a
  * double-click / double-tap one gait faster. WASD steers (camera-relative) at the gait chosen;
- * Shift / the HUD's + raise it (walk -> trot -> canter), Ctrl / - lower it. The horse turns at
- * a rate falling with speed, slows for corners and at the end, stops for people in its way
- * (vehicleSweep; after BLOCK_S s it presses on) and never steps onto a cell that is not
- * rideable (it slides along the edge or stops). Speeds are the gaits' (horses.ts) shown sped
- * up like everyone's walking (TRAVEL). A target too narrow for a horse, or one the horse cannot
- * reach, is refused with a toast (get down and walk); one inside the walls is ridden to the
- * nearest gate and stopped short there, with a toast to get down and tie him (at the gate's
- * hitching post if there is one). Riding into a gate by hand: the same toast, once per approach.
+ * Shift / the HUD's + raise it (walk -> trot -> canter), Ctrl / - lower it. The horse follows
+ * the route's segments (aiming a little ahead along the one he is on, never cutting over ground
+ * a horse cannot take), turns at a rate falling with speed and on the spot for a sharp turn,
+ * slows for corners and at the end, stops for people in its way (vehicleSweep; after BLOCK_S s
+ * it presses on) and for the wagon (sim.vehicles), and never steps onto a cell that is not
+ * rideable: blocked, it keeps its speed along the free axis (slides along the edge) or stops.
+ * Speeds are the gaits' (horses.ts) shown sped up like everyone's walking (TRAVEL). A target
+ * too narrow for a horse, or one the horse cannot reach, is refused with a toast (get down and
+ * walk); one inside the walls is ridden to the nearest gate's hitching post (its tie place, so
+ * M ties him there) or stopped short of the gate, with a toast. A building's door: he stops
+ * DOOR_OUT m out and to one side of it (the doorway, its steps and the way in left free), Jan
+ * gets down and walks in. Riding into a gate by hand: the same toast, once per approach.
  *
- * The camera: zoomed out 15% at a trot and 25% at a canter, eased over CAM_EASE s, pulled a
- * little ahead (renderer.rideZoom / rideLead). The simulation's full-steering margin around the
- * view grows to the horse's speed x 5 s while he rides (sim.viewMargin). Citizens avoid the
- * horse (sim.riders: a capsule, as the wagon), ridden or standing.
+ * The camera: zoomed out 15% at a trot and 25% at a canter, eased over CAM_EASE s, pulled ahead
+ * along his heading by his speed x LEAD_S (at most LEAD_MAX m, and LEAD_ZOOM x the zoom:
+ * renderer.rideZoom / rideLead). A town gate in the way ghosts while he rides
+ * (renderer.ghostGates). The simulation's full-steering margin around the view grows to the
+ * horse's speed x 5 s while he rides (sim.viewMargin). Citizens avoid the horse (sim.riders: a
+ * capsule, as the wagon), ridden or standing; the wagon waits for him, and standing (or ridden
+ * and stopped) he steps aside when it asks (sim.riderAsked).
  *
  * Leaving him: got down within POST_R of a hitching post (plan.props), he steps to it and is
  * tied; anywhere else he stands ground-tied, cropping the grass. A click remounts. Left alone
- * at curfew (compline to matins, CURFEW_GRACE h) or for LEAVE_H h, while Jan is away, a groom
- * walks out and leads him home (stable-crew fetchHome): then he must be asked for again.
+ * (Jan FETCH_AWAY m off or indoors) for LEAVE_H h, or CURFEW_GRACE h into the curfew (a toast
+ * when the gates shut), a groom walks out and leads him home (stable-crew fetchHome): then he
+ * must be asked for again, and the stablemaster says why he was fetched. A fetch the crew gives
+ * up twice puts him back in the stable once he is off the screen.
+ *
+ * The clearance map is built in an idle callback once Jan comes within PREWARM_R m of the
+ * stable (prewarm), so lending him does not stall the conversation.
  *
  * State for the save (story M4): state() / restore(s), plain data.
  */
@@ -61,24 +77,38 @@ const TURN = [2.4, 1.7, 1.15];     // rad/s at the walk, trot, canter
 const MOUNT_S = 1.2;
 const CAM_ZOOM = [1, 1.15, 1.25];
 const CAM_EASE = 0.8;
-const LEAD_S = 0.45, LEAD_MAX = 6;
+/** Camera lead: speed x LEAD_S s, at most LEAD_MAX m and LEAD_ZOOM x the view's zoom. */
+const LEAD_S = 0.8, LEAD_MAX = 10, LEAD_ZOOM = 0.55;
 /** Getting down this near a hitching post ties him to it (m, horse to post). */
 const POST_R = 3.2;
 /** Left alone this long (sim h), or this long into the curfew, while Jan is FETCH_AWAY m off: fetched. */
-const LEAVE_H = 6, CURFEW_GRACE = 0.25, FETCH_AWAY = 15;
+const LEAVE_H = 6, CURFEW_GRACE = 1, FETCH_AWAY = 15;
 /** Waiting for people in the way (s), then pressing on for GHOST_S. */
 const BLOCK_S = 4, GHOST_S = 2.5;
 /** The gate toast again once he is this far from every gate. */
 const GATE_RESET = 25;
 const BASE_MARGIN = 30;
+/** Riding to a door: he stops this far out from it (m), to one side by DOOR_SIDE. */
+const DOOR_OUT = [2.6, 3.0, 2.2], DOOR_SIDE = [2.4, -2.4, 3.0, -3.0];
+/** Pure pursuit along a route segment: look this far ahead along it (m), shortest last. */
+const LOOK = [3, 1.5, 0.6, 0];
+/** The head (m ahead of his middle) keeps this clear of a wall. */
+const HEAD_AHEAD = 0.6, HEAD_CLEAR = 0.2;
+/** Build the clearance map ahead of time once Jan is this near the yard post (m). */
+const PREWARM_R = 110;
+/** A vehicle asked him aside within this many sim hours: he steps aside (once per ASIDE_S real s). */
+const ASIDE_RECENT = 0.01, ASIDE_S = 3;
 
 export type RideStatus = 'stable' | 'saddling' | 'ready' | 'approach' | 'mounting' | 'mounted' | 'dismounting' | 'left' | 'fetching';
+/** Why a groom fetched him: left out after dark, or left alone too long. */
+export type FetchWhy = 'dark' | 'long';
 
 /** The horse in a save (plain data). `lent` false: in the stable's care (`fetched`: a groom
- *  brought him back, the stablemaster has words about it). */
+ *  brought him back, the stablemaster has words about it, `fetchedWhy`). `leftH`: sim hours
+ *  he had stood alone (the LEAVE_H rule). */
 export interface RideState {
   lent: boolean; mounted: boolean; x: number; z: number; heading: number;
-  tiedTo?: string; fetched?: boolean;
+  tiedTo?: string; fetched?: boolean; fetchedWhy?: FetchWhy; leftH?: number;
 }
 
 interface Post { id: string; x: number; z: number; place: { x: number; z: number; yaw: number } | null; gate: string | null }
@@ -100,10 +130,14 @@ export class Riding implements Rider {
   onStatus: ((s: RideStatus) => void) | null = null;
   /** Nothing moves now (a conversation, the satchel): the horse stands. */
   paused: () => boolean = () => false;
+  /** Before Jan goes to mount (a click on the horse, M): what he was doing is called off (the
+   *  items' walk or reach, items-play.ts); false: not now (his hand is already on something). */
+  beforeMount: () => boolean = () => true;
   /** Where the horse is riding to (the target ring). */
   target: { x: number; z: number } | null = null;
-  /** A groom brought him back (the stablemaster's line). */
+  /** A groom brought him back (the stablemaster's line), and why. */
   fetched = false;
+  fetchedWhy: FetchWhy = 'long';
   /** Frames the horse stood on a cell that is not rideable while ridden (checks). */
   offMap = 0;
   /** His hoofbeats so far (main.ts counts horses.onHoof for him; checks). */
@@ -128,6 +162,8 @@ export class Riding implements Rider {
   private side = { x: 0, z: 0 };
   private animT = 0;
   private then: (() => void) | null = null;
+  /** Up and then this (a Talk asked for while he was getting up: he gets down again). */
+  private afterUp: (() => void) | null = null;
   private wantDown: (() => void) | null | undefined = undefined;
   private back: RideStatus = 'ready';
   private approachDest = { x: 0, z: 0 };
@@ -137,9 +173,16 @@ export class Riding implements Rider {
   private gateWarned = false;
   private returned = false;
   private hinted = false;
+  /** The crew gave up fetching him: put away once he is off the screen. */
+  private putAwayHidden = false;
+  private fetchingWhy: FetchWhy | null = null;
+  private asideT = 0;
+  private wasShut = false;
+  private prewarmAsked = false;
   private capsule: Vehicle = { ax: 0, az: 0, bx: 0, bz: 0, r: 0.45, vx: 0, vz: 0 };
   private near: number[] = [];
   private janIdx: number;
+  private yardPost: { x: number; z: number } | null;
 
   constructor(d: { sim: SimulationEngine; renderer: ThreeIsometricRenderer; player: Player; horses: Horses; crew: StableCrew;
     plan: CityPlan; gates: Gates }) {
@@ -154,6 +197,8 @@ export class Riding implements Rider {
       for (const g of this.gates) if (Math.hypot(p.x - g.x, p.z - g.z) < 20) gate = g.id;
       return { id: p.id, x: p.x, z: p.z, place: null, gate };
     });
+    const yp = this.posts.find((p) => p.id === YARD_POST);
+    this.yardPost = yp ? { x: yp.x, z: yp.z } : null;
     d.player.rider = this;
   }
 
@@ -162,11 +207,11 @@ export class Riding implements Rider {
   get mounted(): boolean { return this.status === 'mounting' || this.status === 'mounted' || this.status === 'dismounting'; }
   /** Lent and out (not in the stable's care). */
   get out(): boolean { return this.status !== 'stable' && this.status !== 'fetching'; }
-  /** For the Ink's horse_state (story/shared.ink). */
-  get storyState(): 'stable' | 'saddling' | 'out' | 'fetched' {
+  /** For the Ink's horse_state (story/shared.ink): "returning" while a groom is bringing him in. */
+  get storyState(): 'stable' | 'saddling' | 'out' | 'fetched' | 'returning' {
     switch (this.status) {
       case 'stable': return this.fetched ? 'fetched' : 'stable';
-      case 'fetching': return this.returned ? 'stable' : 'fetched';
+      case 'fetching': return 'returning';
       case 'saddling': return 'saddling';
       default: return 'out';
     }
@@ -188,6 +233,16 @@ export class Riding implements Rider {
     for (const p of this.posts) p.place = this.tiePlace(p);
     console.log(`[riding] clearance map in ${this.map.buildMs.toFixed(0)} ms; posts tied at: ${this.posts.filter((p) => p.place).map((p) => p.id).join(', ')}`);
     return this.map;
+  }
+
+  /** Jan near the stable: the map is built in an idle moment, not when the horse is lent. */
+  private prewarm(): void {
+    if (this.map || this.prewarmAsked || !this.yardPost) return;
+    if (Math.hypot(this.player.x - this.yardPost.x, this.player.z - this.yardPost.z) > PREWARM_R) return;
+    this.prewarmAsked = true;
+    const build = () => { this.ensureMap(); };
+    const ric = (window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    if (ric) ric(build, { timeout: 4000 }); else setTimeout(build, 200);
   }
 
   /** Where a horse tied at a post stands: 1.5 m off it on rideable ground, facing it. */
@@ -212,26 +267,51 @@ export class Riding implements Rider {
 
   private say(id: string): void { this.onToast?.(id); }
 
+  private yardPlace(): { post: Post | null; at: { x: number; z: number; yaw: number } | null } {
+    const post = this.posts.find((p) => p.id === YARD_POST && p.place) ?? this.posts.find((p) => p.place && p.id.startsWith('prop_stable_')) ?? null;
+    return { post, at: post?.place ?? null };
+  }
+
+  /** A horse route from where he stands to the yard post (the crew's `via`), or null. */
+  private viaHome(x: number, z: number): Float32Array | null {
+    const m = this.ensureMap(), { at } = this.yardPlace();
+    if (!at) return null;
+    const c = m.nearestOk(x, z, 4);
+    if (c < 0) return null;
+    return m.route(m.cx(c), m.cz(c), at.x, at.z);
+  }
+
   // ---------------------------------------------------------------- lending (the stablemaster)
 
-  /** The stablemaster lends him (Ink horse("lend")): a groom saddles him at the yard post. */
+  /** The stablemaster lends him (Ink horse("lend")): a groom saddles him at the yard post. Asked
+   *  while a groom is still leading him in: that groom's job ends, and he is saddled and led to
+   *  the post from where he is. */
   lend(): void {
     const h = this.horse;
-    if (!h || this.status !== 'stable') return;
+    if (!h || (this.status !== 'stable' && this.status !== 'fetching')) return;
     this.ensureMap();
+    const coming = this.status === 'fetching';
+    if (coming) this.crew.cancel(h);
     this.fetched = false;
     this.returned = false;
+    this.putAwayHidden = false;
     this.crew.reserved.add(h);
-    const post = this.posts.find((p) => p.id === YARD_POST && p.place) ?? this.posts.find((p) => p.place && p.id.startsWith('prop_stable_'));
-    const at = post?.place ?? { x: h.x, z: h.z, yaw: h.yaw };
+    const { post, at: place } = this.yardPlace();
+    const at = place ?? { x: h.x, z: h.z, yaw: h.yaw };
     this.setStatus('saddling');
-    this.crew.saddle(h, at, () => {
+    const ready = () => {
       if (this.status !== 'saddling') return;
       this.takeHorse(at.x, at.z, at.yaw, 'stand');
       this.tiedTo = post?.id ?? null;
       this.leftAt = this.sim.clockHours;
       this.setStatus('ready');
       this.say('ride.ready');
+    };
+    this.crew.saddle(h, at, ready, {
+      via: h.held ? this.viaHome(h.x, h.z) : null,
+      onTaken: () => { if (this.status === 'saddling') this.say('ride.coming'); },
+      // the crew could not do it (stuck twice): he is simply there, saddled
+      failed: () => { h.tack |= 1; ready(); },
     });
   }
 
@@ -239,9 +319,17 @@ export class Riding implements Rider {
   giveBack(): void {
     const h = this.horse;
     if (!h || !this.out) return;
+    if (this.status === 'saddling') {
+      // not out of the yard yet: the groom puts him back
+      this.crew.cancel(h);
+      this.horses.putAway(h, this.sim.simTimeHours);
+      this.returned = true;
+      this.home();
+      return;
+    }
     if (this.mounted) this.getDownNow();
     this.returned = true;
-    this.fetchHome();
+    this.fetchHome(null);
   }
 
   /** The horse is ours from here on: held as ridden, standing at (x, z). */
@@ -252,13 +340,18 @@ export class Riding implements Rider {
     this.horses.drive(h, x, z, yaw, 0, TRAVEL);
   }
 
-  private fetchHome(): void {
+  private fetchHome(why: FetchWhy | null): void {
     const h = this.horse!;
-    this.route = null; this.target = null; this.after = null; this.settle = null;
+    this.route = null; this.target = null; this.after = null; this.settle = null; this.wantDown = undefined;
+    this.fetchingWhy = why;
+    this.putAwayHidden = false;
     this.horses.tie(h);
     this.horses.drive(h, this.hx, this.hz, this.yaw, 0, TRAVEL);
     this.setStatus('fetching');
-    this.crew.fetchHome(h, () => this.home());
+    this.crew.fetchHome(h, () => this.home(), {
+      via: this.viaHome(this.hx, this.hz),
+      failed: () => { this.putAwayHidden = true; },
+    });
   }
 
   /** In the stable's care again (led home). */
@@ -266,7 +359,10 @@ export class Riding implements Rider {
     const h = this.horse;
     if (h) this.crew.reserved.delete(h);
     this.fetched = !this.returned;
+    if (this.fetched) this.fetchedWhy = this.fetchingWhy ?? 'long';
     this.returned = false;
+    this.fetchingWhy = null;
+    this.putAwayHidden = false;
     this.tiedTo = null;
     this.sim.riders = [];
     this.setStatus('stable');
@@ -340,12 +436,13 @@ export class Riding implements Rider {
 
   // ---------------------------------------------------------------- mounting
 
-  /** Walk to his near side and get up. False if Jan cannot get to him. */
+  /** Walk to his near side and get up. False if Jan cannot get to him (or is busy). */
   mount(): boolean {
     const h = this.horse;
     if (!h || (this.status !== 'ready' && this.status !== 'left')) return false;
+    if (!this.beforeMount()) return false;
     this.ensureMap();
-    const s = this.sidePoint();
+    const s = this.sidePoint(true);
     if (!s) { this.say('ride.unreachable'); return false; }
     this.side = s;
     const j = this.sim.controlState(this.jan.id);
@@ -359,14 +456,23 @@ export class Riding implements Rider {
     return true;
   }
 
-  /** Where Jan stands to get up or down: the near (left) side, else the off side, on walkable ground. */
-  private sidePoint(): { x: number; z: number } | null {
+  /** Where Jan stands to get up or down, on walkable ground: getting up, the side he is on (the
+   *  near, left, side if it is no further; walking round the horse he would press into it);
+   *  getting down, the near side. Not right by the post he is tied to if the other side will do. */
+  private sidePoint(up = false): { x: number; z: number } | null {
     const nav = this.sim.nav;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), lx = fz, lz = -fx;
+    const post = this.tiedTo ? this.posts.find((p) => p.id === this.tiedTo) : null;
+    let best: { x: number; z: number } | null = null, bs = Infinity;
     for (const s of [1, -1]) {
       const x = this.hx + lx * 0.95 * s + fx * 0.15, z = this.hz + lz * 0.95 * s + fz * 0.15;
-      if (nav.isFree(x, z) && nav.clearance(x, z) >= 0.5) return { x, z };
+      if (!nav.isFree(x, z) || nav.clearance(x, z) < 0.5) continue;
+      let score = s === 1 ? 0 : 0.5;
+      if (up) score += Math.hypot(this.player.x - x, this.player.z - z);
+      if (post && Math.hypot(post.x - x, post.z - z) < 1.1) score += 3;
+      if (score < bs) { bs = score; best = { x, z }; }
     }
+    if (best) return best;
     const c = nav.nearestFree(this.hx, this.hz, 3);
     return c >= 0 ? { x: nav.cx(c), z: nav.cz(c) } : null;
   }
@@ -390,6 +496,15 @@ export class Riding implements Rider {
     if (this.v > 0.3) { this.wantDown = then; return true; }
     this.startDismount(then);
     return true;
+  }
+
+  /** Once he is on the ground (or up and down again): `fn` (the card's Talk mid-mount). */
+  whenDown(fn: () => void): void {
+    if (this.status === 'mounted') { this.dismount(fn); return; }
+    if (this.status === 'mounting') { this.afterUp = fn; return; }
+    if (this.status === 'dismounting') { const prev = this.then; this.then = () => { prev?.(); fn(); }; return; }
+    if (this.wantDown !== undefined) { const prev = this.wantDown; this.wantDown = () => { prev?.(); fn(); }; return; }
+    fn();
   }
 
   private startDismount(then: (() => void) | null): void {
@@ -452,27 +567,38 @@ export class Riding implements Rider {
     if (run) this.setGait(Math.max(this.gait + 1, 1));
     let tx = x, tz = z;
     let after: After = null;
+    let door: Door | null = null;
     if (building && building.doors.length) {
-      const door = [...building.doors].sort((p, q) => Math.hypot(p.ax - x, p.az - z) - Math.hypot(q.ax - x, q.az - z))[0];
+      door = [...building.doors].sort((p, q) => Math.hypot(p.ax - x, p.az - z) - Math.hypot(q.ax - x, q.az - z))[0];
       tx = door.ax; tz = door.az;
       after = { kind: 'door', b: building, door };
     }
     if (m.townAt(tx, tz, 0) || m.gateAt(tx, tz) >= 0) {
-      // inside the walls: up to the gate nearest it, and no further
+      // inside the walls: up to the gate nearest it, and no further; to its hitching post if it
+      // has one (his tie place there: M ties him), else stopped short of the gate's mouth
       let k = 0, bd = Infinity;
       this.gates.forEach((g, i) => { const d = Math.hypot(g.x - tx, g.z - tz); if (d < bd) { bd = d; k = i; } });
       const g = this.gates[k];
       if (!g) return false;
-      let nx = -(g.bz - g.az), nz = g.bx - g.ax;
-      const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
-      if (m.townAt(g.x + nx * 8, g.z + nz * 8, 0)) { nx = -nx; nz = -nz; }
-      tx = g.x + nx * (GATE_R + 2); tz = g.z + nz * (GATE_R + 2);
       after = { kind: 'gate', k };
-      const c = m.nearestOk(tx, tz, 8);
-      if (c < 0) { this.say(this.gateLine(k)); return false; }
-      tx = m.cx(c); tz = m.cz(c);
+      const post = this.posts.find((p) => p.gate === g.id && p.place);
+      if (post?.place && m.at(post.place.x, post.place.z)) {
+        tx = post.place.x; tz = post.place.z;
+      } else {
+        let nx = -(g.bz - g.az), nz = g.bx - g.ax;
+        const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
+        if (m.townAt(g.x + nx * 8, g.z + nz * 8, 0)) { nx = -nx; nz = -nz; }
+        tx = g.x + nx * (GATE_R + 2); tz = g.z + nz * (GATE_R + 2);
+        const c = m.nearestOk(tx, tz, 8);
+        if (c < 0) { this.say(this.gateLine(k)); return false; }
+        tx = m.cx(c); tz = m.cz(c);
+      }
+    } else if (door) {
+      const p = this.doorStop(door);
+      if (!p) { this.say('ride.narrow'); return false; }
+      tx = p.x; tz = p.z;
     } else if (!m.at(tx, tz)) {
-      const c = m.nearestOk(tx, tz, after ? 6 : 2.5);
+      const c = m.nearestOk(tx, tz, 2.5);
       if (c < 0) { this.say('ride.narrow'); return false; }
       tx = m.cx(c); tz = m.cz(c);
     }
@@ -480,9 +606,39 @@ export class Riding implements Rider {
     if (!r) { this.say('ride.narrow'); return false; }
     this.route = r; this.wp = 1; this.after = after;
     this.stuckT = 0; this.replans = 0;
+    this.wantDown = undefined;
     this.target = { x: tx, z: tz };
     this.renderer.recentre();
     return true;
+  }
+
+  /** Where he stands for a door: DOOR_OUT m out from it and to one side, clear of the way in
+   *  (the sill to a metre past the approach point, its steps) by 2 m; else the nearest such
+   *  rideable point within 6 m of the approach. Null if none. */
+  private doorStop(d: Door): { x: number; z: number } | null {
+    const m = this.map!;
+    const tx = -d.nz, tz = d.nx;
+    const ex = d.ax + d.nx, ez = d.az + d.nz; // a metre past the approach point
+    const clearOfWay = (x: number, z: number) => {
+      const sx = ex - d.x, sz = ez - d.z, l2 = sx * sx + sz * sz || 1;
+      const t = clamp(((x - d.x) * sx + (z - d.z) * sz) / l2, 0, 1);
+      return Math.hypot(x - d.x - sx * t, z - d.z - sz * t) >= 2;
+    };
+    for (const out of DOOR_OUT) {
+      for (const s of DOOR_SIDE) {
+        const x = d.x + d.nx * out + tx * s, z = d.z + d.nz * out + tz * s;
+        if (m.at(x, z) && clearOfWay(x, z)) return { x, z };
+      }
+    }
+    const R = 12; // cells
+    let best: { x: number; z: number } | null = null, bd = Infinity;
+    for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+      const x = d.ax + dx * 0.5, z = d.az + dz * 0.5;
+      if (!m.at(x, z) || !clearOfWay(x, z)) continue;
+      const dd = Math.hypot(x - d.ax, z - d.az);
+      if (dd < bd && dd <= 6) { bd = dd; best = { x, z }; }
+    }
+    return best;
   }
 
   private gateLine(k: number): string {
@@ -496,13 +652,21 @@ export class Riding implements Rider {
   update(dt: number): void {
     const h = this.horse;
     if (!h) return;
+    this.prewarm();
+    this.asideT = Math.max(0, this.asideT - dt);
     switch (this.status) {
       case 'stable': case 'saddling': break;
       case 'fetching':
         // home already (a clock jump put him in his place)
         if (!h.held && !this.crew.busyWith(h)) this.home();
+        // the crew gave up: back in his place once nobody sees it
+        else if (this.putAwayHidden && !h.vis) {
+          this.crew.cancel(h);
+          this.horses.putAway(h, this.sim.simTimeHours);
+          this.home();
+        }
         break;
-      case 'ready': case 'left': this.standing(dt); this.maybeFetch(); break;
+      case 'ready': case 'left': this.standing(dt); this.aside(); this.maybeFetch(); break;
       case 'approach': this.standing(dt); this.approach(); break;
       case 'mounting': case 'dismounting': this.standing(dt); this.animate(dt); break;
       case 'mounted': this.ride(dt); break;
@@ -526,25 +690,69 @@ export class Riding implements Rider {
       const dx = s.x - this.hx, dz = s.z - this.hz, d = Math.hypot(dx, dz);
       if (d > 0.04) {
         const step = Math.min(d, 1.2 * TRAVEL * dt);
-        if (d > 0.3) this.yaw += clamp(wrapPi(Math.atan2(dx, dz) - this.yaw), -2.5 * dt, 2.5 * dt);
-        this.hx += (dx / d) * step; this.hz += (dz / d) * step;
-        this.horses.drive(h, this.hx, this.hz, this.yaw, step / Math.max(dt, 1e-3), TRAVEL);
-        return;
+        const nx = this.hx + (dx / d) * step, nz = this.hz + (dz / d) * step;
+        // only over rideable ground (a post's place is reached in a straight line from beside it)
+        if (this.map && !this.map.at(nx, nz) && this.map.at(this.hx, this.hz)) { this.settle = null; }
+        else {
+          if (d > 0.3) this.yaw += clamp(wrapPi(Math.atan2(dx, dz) - this.yaw), -2.5 * dt, 2.5 * dt);
+          this.hx = nx; this.hz = nz;
+          this.horses.drive(h, this.hx, this.hz, this.yaw, step / Math.max(dt, 1e-3), TRAVEL);
+          return;
+        }
+      } else {
+        this.yaw += clamp(wrapPi(s.yaw - this.yaw), -2 * dt, 2 * dt);
+        if (Math.abs(wrapPi(s.yaw - this.yaw)) < 0.03) { this.yaw = s.yaw; this.settle = null; }
       }
-      this.yaw += clamp(wrapPi(s.yaw - this.yaw), -2 * dt, 2 * dt);
-      if (Math.abs(wrapPi(s.yaw - this.yaw)) < 0.03) { this.yaw = s.yaw; this.settle = null; }
     }
     this.horses.drive(h, this.hx, this.hz, this.yaw, 0, TRAVEL);
   }
 
+  /** A vehicle (the wagon) found him in its way just now: a few steps out of its corridor, onto
+   *  rideable ground (standing: walked there; ridden and stopped: a short route). */
+  private aside(): boolean {
+    const ra = this.sim.riderAsked;
+    if (this.asideT > 0 || this.sim.simClock - ra.at > ASIDE_RECENT || !this.map) return false;
+    const m = this.map;
+    const px = ra.dz, pz = -ra.dx; // perpendicular, the sign of `lat`
+    const lat = (this.hx - ra.ax) * px + (this.hz - ra.az) * pz;
+    const need = ra.half + 1.7;
+    const s0 = lat >= 0 ? 1 : -1;
+    for (const s of [s0, -s0]) {
+      for (const extra of [0, 1, 2, 3]) {
+        const d = s * (need + extra) - lat;
+        const x = this.hx + px * d, z = this.hz + pz * d;
+        if (!m.at(x, z) || !m.lineOk(this.hx, this.hz, x, z)) continue;
+        this.asideT = ASIDE_S;
+        if (this.status === 'mounted') {
+          this.route = new Float32Array([this.hx, this.hz, x, z]); this.wp = 1; this.after = null;
+          this.target = { x, z };
+        } else {
+          this.settle = { x, z, yaw: this.yaw };
+          if (this.tiedTo) {
+            const p = this.posts.find((q) => q.id === this.tiedTo);
+            if (!p || Math.hypot(p.x - x, p.z - z) > POST_R) { this.tiedTo = null; this.horses.setAct(this.horse!, 'graze'); }
+          }
+        }
+        return true;
+      }
+    }
+    this.asideT = ASIDE_S;
+    return false;
+  }
+
   /** Left alone at curfew or too long, Jan away: a groom comes for him. */
   private maybeFetch(): void {
+    const shut = Gates.shutAt(this.sim.simTimeHours);
+    // the gates shutting with him out: the stablemaster's warning, once a night
+    if (shut && !this.wasShut) this.say('ride.dusk');
+    this.wasShut = shut;
     const away = Math.hypot(this.player.x - this.hx, this.player.z - this.hz) > FETCH_AWAY || !!this.sim.controlState(this.jan.id)?.inside;
     if (!away) return;
     const left = this.sim.clockHours - this.leftAt;
-    if (left > LEAVE_H || (Gates.shutAt(this.sim.simTimeHours) && left > CURFEW_GRACE)) {
-      this.say('ride.fetched');
-      this.fetchHome();
+    const dark = shut && left > CURFEW_GRACE;
+    if (dark || left > LEAVE_H) {
+      this.say(dark ? 'ride.fetched.dark' : 'ride.fetched');
+      this.fetchHome(dark ? 'dark' : 'long');
     }
   }
 
@@ -593,6 +801,9 @@ export class Riding implements Rider {
       this.v = 0;
       this.setStatus('mounted');
       if (!this.hinted) { this.hinted = true; this.say('hint.ride'); }
+      const fn = this.afterUp;
+      this.afterUp = null;
+      if (fn) this.dismount(fn);
     } else {
       this.sim.release(this.janIdx, S.x, S.z);
       this.clearRider();
@@ -603,19 +814,49 @@ export class Riding implements Rider {
     }
   }
 
+  /** Shown speed of gait g. */
+  private vG(g: number): number { return GAIT_V[g] * this.horse!.scale * TRAVEL; }
+
+  /** Rideable at (x, z), his head (HEAD_AHEAD m along yaw) clear of walls. */
+  private okAt(x: number, z: number, sx: number, sz: number): boolean {
+    const m = this.map!;
+    return m.at(x, z) && m.clearance(x + sx * HEAD_AHEAD, z + sz * HEAD_AHEAD) > HEAD_CLEAR;
+  }
+
+  /** The point he steers at on route segment wp-1 -> wp: a little ahead of his place along it,
+   *  in straight sight (lineOk) from where he is; the segment's far end if that is clear. */
+  private aim(out: { x: number; z: number }): void {
+    const r = this.route!, m = this.map!, w = this.wp;
+    const bx = r[w * 2], bz = r[w * 2 + 1];
+    if (m.lineOk(this.hx, this.hz, bx, bz)) { out.x = bx; out.z = bz; return; }
+    const ax = r[w * 2 - 2], az = r[w * 2 - 1];
+    const sx = bx - ax, sz = bz - az, L = Math.hypot(sx, sz) || 1;
+    const ux = sx / L, uz = sz / L;
+    const t = clamp((this.hx - ax) * ux + (this.hz - az) * uz, 0, L);
+    for (const look of LOOK) {
+      const tt = Math.min(L, t + look);
+      const x = ax + ux * tt, z = az + uz * tt;
+      if (look === 0 || m.lineOk(this.hx, this.hz, x, z)) { out.x = x; out.z = z; return; }
+    }
+  }
+  private aimPt = { x: 0, z: 0 };
+
   /** In the saddle: steer (WASD) or follow the route, move on rideable ground, carry Jan. */
   private ride(dt: number): void {
     const h = this.horse!, m = this.map!;
-    const sc = h.scale;
-    const vG = (g: number) => GAIT_V[g] * sc * TRAVEL;
-    const band = this.v > (vG(1) + vG(2)) / 2 ? 2 : this.v > (vG(0) + vG(1)) / 2 ? 1 : 0;
+    const vW = this.vG(0), vT = this.vG(1), vC = this.vG(2);
+    const band = this.v > (vT + vC) / 2 ? 2 : this.v > (vW + vT) / 2 ? 1 : 0;
     let want = 0, head = this.yaw;
-    const wish = this.paused() ? null : this.wishOverride ?? this.player.wish();
-    if (wish) {
+    const stopping = this.wantDown !== undefined;
+    const wish = this.paused() || stopping ? null : this.wishOverride ?? this.player.wish();
+    if (stopping) {
+      // getting down: stop first, whatever the keys say
+      this.route = null; this.after = null; this.target = null;
+    } else if (wish) {
       if (this.route) { this.route = null; this.after = null; this.target = null; }
       head = Math.atan2(wish.dx, wish.dz);
-      want = vG(this.gait);
-      if (Math.abs(wrapPi(head - this.yaw)) > 1.0) want = Math.min(want, vG(0));
+      want = this.vG(this.gait);
+      if (Math.abs(wrapPi(head - this.yaw)) > 1.0) want = Math.min(want, vW);
     } else if (this.route && !this.paused()) {
       const r = this.route, n = r.length / 2;
       // on to the next waypoint once at this one, or once the next is in straight sight from
@@ -629,41 +870,48 @@ export class Riding implements Rider {
       const d = Math.hypot(tx - this.hx, tz - this.hz);
       let left = d;
       for (let k = this.wp + 1; k < n; k++) left += Math.hypot(r[k * 2] - r[k * 2 - 2], r[k * 2 + 1] - r[k * 2 - 1]);
-      head = Math.atan2(tx - this.hx, tz - this.hz);
-      want = vG(this.gait);
+      const a = this.aimPt;
+      this.aim(a);
+      head = Math.abs(a.x - this.hx) + Math.abs(a.z - this.hz) > 1e-3 ? Math.atan2(a.x - this.hx, a.z - this.hz) : this.yaw;
+      want = this.vG(this.gait);
       if (this.wp < n - 1) {
         // slow for the corner ahead
-        const a1 = head, a2 = Math.atan2(r[this.wp * 2 + 2] - tx, r[this.wp * 2 + 3] - tz);
+        const a1 = Math.atan2(tx - r[this.wp * 2 - 2], tz - r[this.wp * 2 - 1]), a2 = Math.atan2(r[this.wp * 2 + 2] - tx, r[this.wp * 2 + 3] - tz);
         const th = Math.abs(wrapPi(a2 - a1));
-        const vc = vG(0) + (want - vG(0)) * Math.max(0, 1 - th / 1.2);
+        const vc = vW + (want - vW) * Math.max(0, 1 - th / 1.2);
         want = Math.min(want, Math.sqrt(vc * vc + 2 * BRAKE * 0.6 * d));
       }
       want = Math.min(want, Math.sqrt(2 * BRAKE * 0.5 * left));
       const err = Math.abs(wrapPi(head - this.yaw));
-      if (err > 0.9) want = Math.min(want, vG(0) * 0.7);
-      if (err > 1.2 && d < 2.5) want = Math.min(want, 0.8); // turn on the spot rather than circle it
+      if (err > 0.9) want = Math.min(want, vW * 0.7);
+      if (err > 1.2) want = Math.min(want, 0.35); // turn on the spot rather than swing wide
       if (left < 0.5 || (this.wp >= n - 1 && d < 0.9 && this.v < 1.2)) { this.route = null; this.target = null; want = 0; }
     }
     // people in the way: steer round them; right in front, stop (those standing about are asked
-    // to step aside) and wait, then press on
+    // to step aside) and wait, then press on. The wagon: always stopped for.
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     this.ghostT = Math.max(0, this.ghostT - dt);
-    if (want > 0.05 && this.ghostT <= 0) {
+    if (want > 0.05) {
       let push = 0, stop = false;
-      for (const j of this.sim.peopleAround(this.hx, this.hz, 6 + this.v * 0.6, this.near)) {
-        const [px, pz] = this.sim.posOf(j);
-        const dx = px - this.hx, dz = pz - this.hz;
-        const ahead = dx * fx + dz * fz, lat = dx * fz - dz * fx; // lat > 0: on his left
-        if (ahead < -0.4 || ahead > 2.5 + this.v * 0.8 || Math.abs(lat) > 1.4) continue;
-        push += (lat >= 0 ? -1 : 1) * ((1.4 - Math.abs(lat)) / 1.4) * (1 - Math.max(0, ahead) / (3 + this.v * 0.8));
-        if (ahead < 1.9 + this.v * 0.25 && Math.abs(lat) < 0.8) stop = true;
+      if (this.ghostT <= 0) {
+        const sim = this.sim;
+        for (const j of sim.peopleAround(this.hx, this.hz, 6 + this.v * 0.6, this.near)) {
+          if (j === this.janIdx) continue;
+          const dx = sim.xOf(j) - this.hx, dz = sim.zOf(j) - this.hz;
+          const ahead = dx * fx + dz * fz, lat = dx * fz - dz * fx; // lat > 0: on his left
+          if (ahead < -0.4 || ahead > 2.5 + this.v * 0.8 || Math.abs(lat) > 1.4) continue;
+          push += (lat >= 0 ? -1 : 1) * ((1.4 - Math.abs(lat)) / 1.4) * (1 - Math.max(0, ahead) / (3 + this.v * 0.8));
+          if (ahead < 1.9 + this.v * 0.25 && Math.abs(lat) < 0.8) stop = true;
+        }
       }
-      if (push) head = this.yaw + clamp(push, -1, 1) * 0.9;
+      const wagon = this.vehicleAhead(fx, fz);
+      if (push && !wagon) head = this.yaw + clamp(push, -1, 1) * 0.9;
       const len = Math.max(2.5, (this.v * this.v) / (2 * BRAKE) + 1.2);
-      const ask = this.sim.vehicleSweep(this.hx + fx * 1.1, this.hz + fz * 1.1, fx, fz, len, 0.6) > 0;
-      if (stop || ask) {
+      const ask = this.ghostT <= 0 && this.sim.vehicleSweep(this.hx + fx * 1.1, this.hz + fz * 1.1, fx, fz, len, 0.6) > 0;
+      if (wagon) { want = 0; this.blockedT = 0; }
+      else if (stop || ask) {
         this.blockedT += dt;
-        if (stop) want = 0; else want = Math.min(want, GAIT_V[0] * sc * TRAVEL * 0.6);
+        if (stop) want = 0; else want = Math.min(want, vW * 0.6);
         if (this.blockedT > BLOCK_S) { this.ghostT = GHOST_S; this.blockedT = 0; }
       } else this.blockedT = 0;
     }
@@ -671,27 +919,33 @@ export class Riding implements Rider {
     const turn = (TURN[band] ?? TURN[0]) * dt;
     this.yaw = wrapPi(this.yaw + clamp(wrapPi(head - this.yaw), -turn, turn));
     this.v = want > this.v ? Math.min(want, this.v + ACC * dt) : Math.max(want, this.v - BRAKE * dt);
-    // move on rideable ground only (slide along its edge, or stop)
+    // move on rideable ground only: blocked, keep the speed along the free axis (slide along
+    // the edge), else stop (he can still turn)
     const sx = Math.sin(this.yaw), sz = Math.cos(this.yaw);
     let nx = this.hx + sx * this.v * dt, nz = this.hz + sz * this.v * dt;
-    if (this.v > 0 && !m.at(nx, nz)) {
+    if (this.v > 0 && !this.okAt(nx, nz, sx, sz)) {
       this.edge(nx, nz);
-      if (m.at(nx, this.hz)) { nz = this.hz; this.v *= 0.6; }
-      else if (m.at(this.hx, nz)) { nx = this.hx; this.v *= 0.6; }
+      const mx = sx * this.v, mz = sz * this.v;
+      const xOk = Math.abs(mx) > 1e-3 && m.at(this.hx + mx * dt, this.hz);
+      const zOk = Math.abs(mz) > 1e-3 && m.at(this.hx, this.hz + mz * dt);
+      if (xOk && (!zOk || Math.abs(mx) >= Math.abs(mz))) { nx = this.hx + mx * dt; nz = this.hz; this.v = Math.abs(mx); }
+      else if (zOk) { nx = this.hx; nz = this.hz + mz * dt; this.v = Math.abs(mz); }
       else { nx = this.hx; nz = this.hz; this.v = 0; }
     }
     const moved = Math.hypot(nx - this.hx, nz - this.hz);
     this.hx = nx; this.hz = nz;
     if (!m.at(this.hx, this.hz)) this.offMap++;
-    if (Math.min(...this.gates.map((g) => Math.hypot(g.x - this.hx, g.z - this.hz)), Infinity) > GATE_RESET) this.gateWarned = false;
-    // stuck on a route: plan again from here, then give up
+    let gd = Infinity;
+    for (const g of this.gates) gd = Math.min(gd, Math.hypot(g.x - this.hx, g.z - this.hz));
+    if (gd > GATE_RESET) this.gateWarned = false;
+    // stuck on a route: plan again from here, then give up (quietly: the target was fine)
     if (this.route && want > 0.5 && moved < want * dt * 0.3 && this.blockedT === 0) {
       this.stuckT += dt;
       if (this.stuckT > 1.2) {
         this.stuckT = 0;
         const t = this.target;
         const r = t && this.replans++ < 3 ? m.route(this.hx, this.hz, t.x, t.z) : null;
-        if (r) { this.route = r; this.wp = 1; } else { this.route = null; this.target = null; this.after = null; this.say('ride.narrow'); }
+        if (r) { this.route = r; this.wp = 1; } else { this.route = null; this.target = null; this.after = null; }
       }
     } else this.stuckT = Math.max(0, this.stuckT - dt);
     this.horses.drive(h, this.hx, this.hz, this.yaw, this.v, TRAVEL);
@@ -704,8 +958,22 @@ export class Riding implements Rider {
         this.after = null;
         if (a.kind === 'gate') { this.gateWarned = true; this.say(this.gateLine(a.k)); }
         else this.dismount(() => { this.player.walkTo(a.door.ax, a.door.az, a.b); });
+      } else if (!wish) this.aside();
+    }
+  }
+
+  /** The wagon (sim.vehicles) close ahead of him: he stops for it. */
+  private vehicleAhead(fx: number, fz: number): boolean {
+    const reach = 2.2 + this.v * 0.9;
+    for (const c of this.sim.vehicles) {
+      for (let s = 0; s <= 4; s++) {
+        const px = c.ax + (c.bx - c.ax) * s * 0.25, pz = c.az + (c.bz - c.az) * s * 0.25;
+        const dx = px - this.hx, dz = pz - this.hz;
+        const ahead = dx * fx + dz * fz, lat = dx * fz - dz * fx;
+        if (ahead > -0.5 && ahead < reach + c.r && Math.abs(lat) < 1.0 + c.r) return true;
       }
     }
+    return false;
   }
 
   /** Pressing into the gate's mouth or the town: the toast, once per approach. */
@@ -728,7 +996,7 @@ export class Riding implements Rider {
   private carry(): void {
     const h = this.horse!;
     const fx = Math.sin(h.yaw), fz = Math.cos(h.yaw);
-    const vt = GAIT_V[1] * h.scale * TRAVEL, vw = GAIT_V[0] * h.scale * TRAVEL;
+    const vt = this.vG(1), vw = this.vG(0);
     const bob = Math.max(0, Math.sin(h.u * Math.PI * 4)) * 0.05 * clamp((this.v - vw) / (vt - vw), 0, 1);
     this.sim.setCarried(this.janIdx, h.x - fx * 0.12, 1.5 * h.scale + h.y, h.z - fz * 0.12, h.yaw, 'ride', true, bob);
     this.jan.ridePitch = h.pitch;
@@ -738,16 +1006,16 @@ export class Riding implements Rider {
   private camera(dt: number): void {
     const r = this.renderer;
     const riding = this.status === 'mounted';
-    const h = this.horse!;
-    const vG = (g: number) => GAIT_V[g] * h.scale * TRAVEL;
-    const band = !riding ? 0 : this.v > (vG(1) + vG(2)) / 2 ? 2 : this.v > (vG(0) + vG(1)) / 2 ? 1 : 0;
+    const vW = this.vG(0), vT = this.vG(1), vC = this.vG(2);
+    const band = !riding ? 0 : this.v > (vT + vC) / 2 ? 2 : this.v > (vW + vT) / 2 ? 1 : 0;
     const k = 1 - Math.exp(-dt * (3 / CAM_EASE));
     r.rideZoom += (CAM_ZOOM[band] - r.rideZoom) * k;
     if (Math.abs(r.rideZoom - CAM_ZOOM[band]) < 1e-3) r.rideZoom = CAM_ZOOM[band];
-    const lead = riding ? Math.min(LEAD_MAX, this.v * LEAD_S) : 0;
+    const lead = riding ? Math.min(LEAD_MAX, this.v * LEAD_S, LEAD_ZOOM * r.zoom) : 0;
     r.rideLead.x += (Math.sin(this.yaw) * lead - r.rideLead.x) * k;
     r.rideLead.z += (Math.cos(this.yaw) * lead - r.rideLead.z) * k;
     if (!riding && Math.abs(r.rideLead.x) + Math.abs(r.rideLead.z) < 1e-3) { r.rideLead.x = 0; r.rideLead.z = 0; }
+    r.ghostGates = this.mounted;
     this.sim.viewMargin = riding ? Math.max(BASE_MARGIN, this.v * 5) : BASE_MARGIN;
   }
 
@@ -758,45 +1026,53 @@ export class Riding implements Rider {
     const base = { x: +this.hx.toFixed(2), z: +this.hz.toFixed(2), heading: +this.yaw.toFixed(3) };
     if (!h || this.status === 'stable' || this.status === 'fetching') {
       const fetched = this.status === 'fetching' ? !this.returned : this.fetched;
-      return { lent: false, mounted: false, ...base, ...(fetched ? { fetched: true } : {}) };
+      const why = this.status === 'fetching' ? this.fetchingWhy ?? 'long' : this.fetchedWhy;
+      return { lent: false, mounted: false, ...base, ...(fetched ? { fetched: true, fetchedWhy: why } : {}) };
     }
+    const leftH = +Math.max(0, this.sim.clockHours - this.leftAt).toFixed(3);
     if (this.status === 'saddling') {
       const post = this.posts.find((p) => p.id === YARD_POST && p.place);
       const at = post?.place ?? { x: h.x, z: h.z, yaw: h.yaw };
-      return { lent: true, mounted: false, x: +at.x.toFixed(2), z: +at.z.toFixed(2), heading: +at.yaw.toFixed(3), ...(post ? { tiedTo: post.id } : {}) };
+      return { lent: true, mounted: false, x: +at.x.toFixed(2), z: +at.z.toFixed(2), heading: +at.yaw.toFixed(3), ...(post ? { tiedTo: post.id } : {}), leftH: 0 };
     }
     const mounted = this.status === 'mounting' || this.status === 'mounted';
-    const tied = this.settle ? this.tiedTo : this.tiedTo;
     const at = this.settle ?? { x: this.hx, z: this.hz, yaw: this.yaw };
     return { lent: true, mounted, x: +at.x.toFixed(2), z: +at.z.toFixed(2), heading: +at.yaw.toFixed(3),
-      ...(!mounted && tied ? { tiedTo: tied } : {}) };
+      ...(!mounted && this.tiedTo ? { tiedTo: this.tiedTo } : {}), leftH: mounted ? 0 : leftH };
   }
 
   restore(s: RideState): void {
     const h = this.horse;
     if (!h) return;
     // whatever was going on ends
-    if (this.mounted) { const j = this.sim.posOf(this.janIdx); this.sim.release(this.janIdx, j[0], j[1]); this.clearRider(); }
+    if (this.mounted) { const i = this.janIdx; this.sim.release(i, this.sim.xOf(i), this.sim.zOf(i)); this.clearRider(); }
     this.crew.cancel(h);
     this.route = null; this.after = null; this.target = null; this.settle = null; this.wantDown = undefined;
-    this.then = null; this.v = 0; this.returned = false;
-    if (!s.lent) {
+    this.then = null; this.afterUp = null; this.v = 0; this.returned = false; this.putAwayHidden = false; this.fetchingWhy = null;
+    // a saved place that is not rideable now (a changed map, a bad save): the nearest that is,
+    // else he is back in the stable
+    const m = s.lent ? this.ensureMap() : null;
+    const c = m ? m.nearestOk(s.x, s.z, 6) : -1;
+    if (!s.lent || c < 0) {
       this.crew.reserved.delete(h);
       this.horses.putAway(h, this.sim.simTimeHours);
       this.fetched = !!s.fetched;
+      this.fetchedWhy = s.fetchedWhy === 'dark' ? 'dark' : 'long';
       this.tiedTo = null;
       this.sim.riders = [];
       this.status = 'stable';
       this.onStatus?.('stable');
       return;
     }
-    this.ensureMap();
+    const x = m!.cx(c), z = m!.cz(c), moved = Math.hypot(x - s.x, z - s.z) > 0.5;
     this.crew.reserved.add(h);
     this.fetched = false;
-    this.tiedTo = s.tiedTo && this.posts.some((p) => p.id === s.tiedTo) ? s.tiedTo : null;
-    this.takeHorse(s.x, s.z, s.heading, this.tiedTo ? 'stand' : 'graze');
-    this.leftAt = this.sim.clockHours;
-    if (s.mounted) {
+    this.tiedTo = !moved && s.tiedTo && this.posts.some((p) => p.id === s.tiedTo) ? s.tiedTo : null;
+    this.takeHorse(moved ? x : s.x, moved ? z : s.z, Number.isFinite(s.heading) ? s.heading : 0, this.tiedTo ? 'stand' : 'graze');
+    this.leftAt = this.sim.clockHours - clamp(Number.isFinite(s.leftH) ? s.leftH! : 0, 0, 48);
+    // in the saddle only if Jan is out of doors and free (not in a building, not in his bed)
+    const j = this.sim.controlState(this.jan.id);
+    if (s.mounted && j && !j.inside && j.phase !== 'SCRIPT') {
       this.sim.carry(this.janIdx);
       this.status = 'mounted';
       this.carry();
@@ -846,17 +1122,21 @@ export class Riding implements Rider {
     return this.posts.map((p) => ({ id: p.id, x: p.x, z: p.z, rideable: !!p.place, place: p.place, gate: p.gate }));
   }
 
+  /** The route he follows (x, z pairs; checks). */
+  debugRoute(): number[] { return this.route ? Array.from(this.route) : []; }
+
   debugState() {
     const h = this.horse;
     return {
       status: this.status, gait: this.gait, v: +this.v.toFixed(2), x: this.hx, z: this.hz,
       yaw: +this.yaw.toFixed(3), route: this.route ? this.route.length / 2 : 0, wp: this.wp, target: this.target,
-      after: this.after?.kind ?? null, tiedTo: this.tiedTo, fetched: this.fetched, offMap: this.offMap,
+      after: this.after?.kind ?? null, tiedTo: this.tiedTo, fetched: this.fetched, fetchedWhy: this.fetchedWhy, offMap: this.offMap,
       clearance: this.map ? +this.map.clearance(this.hx, this.hz).toFixed(2) : null,
       rideable: this.map ? this.map.at(this.hx, this.hz) : null,
       holder: h?.holder ?? null, tack: h?.tack ?? 0, act: h?.act ?? null, horseAt: h ? { x: +h.x.toFixed(2), z: +h.z.toFixed(2) } : null,
       rideZoom: +this.renderer.rideZoom.toFixed(3), viewMargin: this.sim.viewMargin, riders: this.sim.riders.length,
       crew: h ? this.crew.busyWith(h) : null, gateWarned: this.gateWarned, leftAt: this.leftAt, hoofs: this.hoofs,
+      mapBuilt: !!this.map, buildMs: this.map ? +this.map.buildMs.toFixed(0) : null,
       lastRoute: this.map ? { ...this.map.last, ms: +this.map.last.ms.toFixed(1) } : null,
     };
   }

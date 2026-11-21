@@ -3,8 +3,10 @@ import type { NavGrid } from '../engine/nav-grid';
 import { deckHeight } from '../engine/riverside';
 
 /**
- * Where a horse may go (stable plan M6, riding outside the walls only): built once, the
- * first time riding needs it (lending the horse, the ride= hash, a restore), from the nav grid.
+ * Where a horse may go (stable plan M6, riding outside the walls only): built once from the nav
+ * grid, ahead of time in an idle callback while Jan is near the stable (Riding.prewarm), else
+ * the first time riding needs it (lending the horse, the ride= hash, a restore). About 1 byte
+ * of clearance, rideable and town per 0.5 m cell plus the A* scratch (g, parent, seen).
  *
  * - Clearance: the exact Euclidean distance from each 0.5 m cell to the nearest blocked cell
  *   (Felzenszwalb's two-pass transform), less half a cell, in metres: how far the cell's
@@ -12,7 +14,7 @@ import { deckHeight } from '../engine/riverside';
  *   whole cells (0.5 m steps), too coarse to set a threshold by.
  * - A cell is rideable when its clearance is at least THRESHOLD and it is outside the town:
  *   not inside the wall ring (the perimeter's towers and gates as a polygon, grown by WALL_PAD
- *   so the foot of the wall is not ridden either), not within GATE_R of a gate's middle (the
+ *   so the foot of the wall is not ridden either; rasterised once), not within GATE_R of a gate's middle (the
  *   horse is stopped short there), not on the footbridge deck nor on a quarry bench (ground
  *   patches). Only the part connected to the stable yard is kept (seeded at the yard's posts).
  * - Routes: A* on the rideable cells (8-way without cutting corners, a little dearer near
@@ -40,7 +42,9 @@ const DX = [1, -1, 0, 0, 1, 1, -1, -1];
 const DZ = [0, 0, 1, -1, 1, -1, 1, -1];
 
 /** Squared Euclidean distance transform of one line in place (Felzenszwalb & Huttenlocher). */
-const FAR = 1e12;
+const FAR = 2 ** 40; // exact in a Float32
+/** The clearance's step in the Uint8 map (m). */
+const CLEAR_Q = 0.05;
 function edt1(f: Float64Array, n: number, d: Float64Array, v: Int32Array, z: Float64Array): void {
   let k = 0;
   v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
@@ -69,15 +73,19 @@ function distToSeg(x: number, z: number, ax: number, az: number, bx: number, bz:
 export class RideMap {
   readonly nav: NavGrid;
   readonly w: number; readonly h: number;
-  /** Clearance in metres per fine cell (0 on blocked cells). */
-  readonly clear: Float32Array;
+  /** Clearance per fine cell in CLEAR_Q m steps, rounded down (0 on blocked cells; capped at
+   *  255 steps, 12.75 m): clearance() reads it in metres. */
+  private readonly clear: Uint8Array;
   /** 1 = rideable. */
   readonly ok: Uint8Array;
+  /** Per fine cell: 2 inside the wall ring, 1 within WALL_PAD m of it outside, 0 beyond. */
+  private readonly town: Uint8Array;
   readonly gates: GateLine[];
   readonly buildMs: number;
   readonly threshold: number;
   private wall: XZ[];
-  private g: Float32Array; private parent: Int32Array; private seen: Uint32Array; private closed: Uint32Array;
+  /** A*: cost so far, parent, and per cell 2*gen (seen this search) or 2*gen + 1 (closed). */
+  private g: Float32Array; private parent: Int32Array; private seen: Uint32Array;
   private gen = 0;
   private heap: number[] = []; private heapF: number[] = [];
   /** Stats of the last route (debug). */
@@ -88,8 +96,8 @@ export class RideMap {
     this.nav = nav; this.gates = gates; this.threshold = threshold;
     const w = (this.w = nav.w), h = (this.h = nav.h), n = w * h;
     this.wall = plan.defense.perimeterPoints.map((p) => ({ x: p.x, z: p.z }));
-    // clearance: columns, then rows
-    const f2 = new Float64Array(n);
+    // clearance: columns, then rows (squared distances in whole cells: exact in a Float32)
+    const f2 = new Float32Array(n);
     for (let i = 0; i < n; i++) f2[i] = nav.blocked[i] ? 0 : FAR;
     const m = Math.max(w, h);
     const fl = new Float64Array(m), dl = new Float64Array(m), v = new Int32Array(m), zz = new Float64Array(m + 1);
@@ -98,39 +106,69 @@ export class RideMap {
       edt1(fl, h, dl, v, zz);
       for (let y = 0; y < h; y++) f2[y * w + x] = dl[y];
     }
-    const clear = (this.clear = new Float32Array(n));
+    const clear = (this.clear = new Uint8Array(n));
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) fl[x] = f2[y * w + x];
       edt1(fl, w, dl, v, zz);
       for (let x = 0; x < w; x++) {
         const d = dl[x];
-        clear[y * w + x] = d === 0 ? 0 : d >= FAR ? 99 : Math.max(0, Math.sqrt(d) * 0.5 - HALF);
+        clear[y * w + x] = d === 0 ? 0 : d >= FAR ? 255 : Math.min(255, Math.floor(Math.max(0, Math.sqrt(d) * 0.5 - HALF) / CLEAR_Q));
       }
     }
+    this.town = this.rasterTown();
     const ok = (this.ok = new Uint8Array(n));
     this.fill(ok, threshold, plan);
     // keep only what joins the stable yard
     this.keepConnected(ok, seeds);
-    this.g = new Float32Array(n); this.parent = new Int32Array(n);
-    this.seen = new Uint32Array(n); this.closed = new Uint32Array(n);
+    this.g = new Float32Array(n); this.parent = new Int32Array(n); this.seen = new Uint32Array(n);
     this.buildMs = performance.now() - t0;
+  }
+
+  /** The wall ring rasterised once: inside it (scanlines of the polygon), and the WALL_PAD m
+   *  outside it (each side's box, cells nearer than the pad to the side). */
+  private rasterTown(): Uint8Array {
+    const { nav, w, h } = this, p = this.wall, out = new Uint8Array(w * h);
+    const xs: number[] = [];
+    for (let cz = 0; cz < h; cz++) {
+      const z = nav.minZ + (cz + 0.5) * 0.5;
+      xs.length = 0;
+      for (let a = 0, b = p.length - 1; a < p.length; b = a++) {
+        if ((p[a].z > z) !== (p[b].z > z)) xs.push(((p[b].x - p[a].x) * (z - p[a].z)) / (p[b].z - p[a].z) + p[a].x);
+      }
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        // cells whose middle lies between the crossings (x < crossing: as townAt counts)
+        const c0 = Math.max(0, Math.ceil((xs[k] - nav.minX) / 0.5 - 0.5));
+        const c1 = Math.min(w - 1, Math.ceil((xs[k + 1] - nav.minX) / 0.5 - 0.5) - 1);
+        for (let cx = c0; cx <= c1; cx++) out[cz * w + cx] = 2;
+      }
+    }
+    for (let a = 0, b = p.length - 1; a < p.length; b = a++) {
+      const ax = p[a].x, az = p[a].z, bx = p[b].x, bz = p[b].z;
+      const c0 = Math.max(0, Math.floor((Math.min(ax, bx) - WALL_PAD - nav.minX) / 0.5));
+      const c1 = Math.min(w - 1, Math.ceil((Math.max(ax, bx) + WALL_PAD - nav.minX) / 0.5));
+      const r0 = Math.max(0, Math.floor((Math.min(az, bz) - WALL_PAD - nav.minZ) / 0.5));
+      const r1 = Math.min(h - 1, Math.ceil((Math.max(az, bz) + WALL_PAD - nav.minZ) / 0.5));
+      for (let cz = r0; cz <= r1; cz++) {
+        const z = nav.minZ + (cz + 0.5) * 0.5;
+        for (let cx = c0; cx <= c1; cx++) {
+          const i = cz * w + cx;
+          if (out[i]) continue;
+          if (distToSeg(nav.minX + (cx + 0.5) * 0.5, z, ax, az, bx, bz) < WALL_PAD) out[i] = 1;
+        }
+      }
+    }
+    return out;
   }
 
   /** Rideable fine cells at threshold t into `out`. */
   private fill(out: Uint8Array, t: number, plan: CityPlan): void {
-    const { nav, w, h, clear } = this;
+    const { nav, w, h, clear, town } = this;
     const crossings = plan.river?.crossings ?? [];
     const patches = (nav.ground?.patches ?? []) as unknown as { x0: number; z0: number; x1: number; z1: number }[];
-    for (let cz = 0; cz < h; cz++) {
-      const z = nav.minZ + (cz + 0.5) * 0.5;
-      for (let cx = 0; cx < w; cx++) {
-        const i = cz * w + cx;
-        if (clear[i] < t) { out[i] = 0; continue; }
-        const x = nav.minX + (cx + 0.5) * 0.5;
-        out[i] = this.townAt(x, z) || this.gateAt(x, z) >= 0 ? 0 : 1;
-      }
-    }
-    // the footbridge's deck and the quarry's benches: on foot only
+    const tq = t / CLEAR_Q - 1e-6;
+    for (let i = 0, n = w * h; i < n; i++) out[i] = clear[i] >= tq && !town[i] ? 1 : 0;
+    // the footbridge's deck and the quarry's benches: on foot only; a gate's mouth
     const box = (x0: number, z0: number, x1: number, z1: number, test: (x: number, z: number) => boolean) => {
       const c0 = Math.max(0, Math.floor((x0 - nav.minX) / 0.5)), c1 = Math.min(w - 1, Math.ceil((x1 - nav.minX) / 0.5));
       const r0 = Math.max(0, Math.floor((z0 - nav.minZ) / 0.5)), r1 = Math.min(h - 1, Math.ceil((z1 - nav.minZ) / 0.5));
@@ -144,6 +182,7 @@ export class RideMap {
       box(c.x - r, c.z - r, c.x + r, c.z + r, (x, z) => deckHeight([c], x, z) !== null);
     }
     for (const p of patches) box(p.x0 - 0.5, p.z0 - 0.5, p.x1 + 0.5, p.z1 + 0.5, (x, z) => nav.ground!.heightAt(x, z) !== null);
+    for (const g of this.gates) box(g.x - GATE_R, g.z - GATE_R, g.x + GATE_R, g.z + GATE_R, (x, z) => Math.hypot(x - g.x, z - g.z) < GATE_R);
   }
 
   private keepConnected(ok: Uint8Array, seeds: XZ[]): void {
@@ -199,14 +238,17 @@ export class RideMap {
   /** Clearance (m) at a point. */
   clearance(x: number, z: number): number {
     const i = this.nav.cellOf(x, z);
-    return i < 0 ? 0 : this.clear[i];
+    return i < 0 ? 0 : this.clear[i] * CLEAR_Q;
   }
+
+  /** Clearance (m) of fine cell i. */
+  clearOf(i: number): number { return this.clear[i] * CLEAR_Q; }
 
   /** Nearest rideable fine cell within r m (most clearance among the nearest), -1 if none. */
   nearestOk(x: number, z: number, r: number, ok: Uint8Array = this.ok): number {
     const nav = this.nav, w = this.w, h = this.h;
     const c0 = nav.cellOf(x, z);
-    if (c0 >= 0 && ok[c0] && this.clear[c0] >= this.threshold + 0.4) return c0;
+    if (c0 >= 0 && ok[c0] && this.clearOf(c0) >= this.threshold + 0.4) return c0;
     const R = Math.ceil(r / 0.5);
     const ox = Math.floor((x - nav.minX) / 0.5), oz = Math.floor((z - nav.minZ) / 0.5);
     let best = -1, bs = Infinity;
@@ -220,7 +262,7 @@ export class RideMap {
         if (!ok[i]) continue;
         const d2 = dx * dx + dz * dz;
         if (d2 > R * R) continue;
-        const s = d2 - Math.min(4, this.clear[i] * 2);
+        const s = d2 - Math.min(4, this.clearOf(i) * 2);
         if (s < bs) { bs = s; best = i; }
       }
     }
@@ -252,21 +294,21 @@ export class RideMap {
     }
     const nav = this.nav, w = this.w, h = this.h, ok = this.ok, clear = this.clear;
     const a = nav.cellOf(ax, az), b = nav.cellOf(bx, bz);
-    const gen = ++this.gen;
-    const { g, parent, seen, closed } = this;
+    const gen = ++this.gen, open = gen * 2, shut = open + 1;
+    const { g, parent, seen } = this;
     const gx = b % w, gz = (b / w) | 0;
     const hOf = (i: number) => {
       const dx = Math.abs((i % w) - gx), dz = Math.abs(((i / w) | 0) - gz);
       return (Math.max(dx, dz) + 0.41421356 * Math.min(dx, dz)) * HEURISTIC_W;
     };
     this.heap.length = 0; this.heapF.length = 0;
-    g[a] = 0; parent[a] = -1; seen[a] = gen;
+    g[a] = 0; parent[a] = -1; seen[a] = open;
     this.push(a, hOf(a));
     let expanded = 0, found = false;
     while (this.heap.length) {
       const cur = this.pop();
-      if (closed[cur] === gen) continue;
-      closed[cur] = gen;
+      if (seen[cur] === shut) continue;
+      seen[cur] = shut;
       if (cur === b) { found = true; break; }
       if (++expanded > MAX_EXPANSIONS) break;
       const cx = cur % w, cz = (cur / w) | 0;
@@ -274,14 +316,14 @@ export class RideMap {
         const nx = cx + DX[k], nz = cz + DZ[k];
         if (nx < 0 || nz < 0 || nx >= w || nz >= h) continue;
         const ni = nz * w + nx;
-        if (!ok[ni] || closed[ni] === gen) continue;
+        if (!ok[ni] || seen[ni] === shut) continue;
         if (DX[k] && DZ[k] && (!ok[cz * w + nx] || !ok[nz * w + cx])) continue;
         // a little dearer near walls: keep to the middle of a lane
-        const c = clear[ni];
+        const c = clear[ni] * CLEAR_Q;
         const step = (DX[k] && DZ[k] ? 1.41421356 : 1) * (1 + (c < 2.5 ? (2.5 - c) * 0.35 : 0));
         const ng = g[cur] + step;
-        if (seen[ni] === gen && ng >= g[ni]) continue;
-        seen[ni] = gen; g[ni] = ng; parent[ni] = cur;
+        if (seen[ni] === open && ng >= g[ni]) continue;
+        seen[ni] = open; g[ni] = ng; parent[ni] = cur;
         this.push(ni, ng + hOf(ni));
       }
     }

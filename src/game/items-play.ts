@@ -328,6 +328,20 @@ export class ItemPlay {
     return true;
   }
 
+  /** Riding takes over (a click on the horse, M; riding.ts beforeMount): the item in hand goes
+   *  back, the hotspot card closes, a walk to a hotspot or a reach before the hand is there is
+   *  called off. False if the hand is already there (that pick-up finishes first). */
+  yieldToRide(): boolean {
+    if (this.satchel.open || this.conv.open) return false;
+    if (this.held) this.drop();
+    this.choose(null);
+    const a = this.action;
+    if (!a) return true;
+    if (a.grabbed) return false;
+    this.cancelAction();
+    return true;
+  }
+
   /** Esc: put the item in hand back, close the hotspot card, or call off the walk to a hotspot
    *  (and the reach, before the hand is there). True if it did something. */
   escape(): boolean {

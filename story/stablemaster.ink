@@ -10,8 +10,15 @@
 - horse_state == "out": -> out
 - horse_state == "saddling": -> saddling
 }
-{ horse_state == "fetched":
+{
+- horse_state == "returning":
+    // a lad is still bringing him in (handed back, or fetched): he can be had again at once
+    stable.master.returning.01 # gesture:point@stable_yard
+- horse_state == "fetched" && horse_fetched == "dark":
     stable.master.fetched.01 # gesture:shrug
+    stable.master.fetched.02
+- horse_state == "fetched":
+    stable.master.fetched.03 # gesture:shrug
     stable.master.fetched.02
 - else:
     stable.master.greet.01
@@ -32,6 +39,7 @@
 jan.stable.lend.01
 stable.master.lend.01 # gesture:nod
 stable.master.lend.02
+stable.master.lend.04
 stable.master.lend.03 # gesture:point@stable_yard
 ~ horse("lend")
 -> END

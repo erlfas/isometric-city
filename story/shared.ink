@@ -9,8 +9,12 @@ VAR e1_done = false
 VAR letter_shown = false
 // The stable's palfrey Siwek (src/game/riding.ts keeps it current): "stable" (in the stable's
 // care), "saddling" (lent, a groom saddling him), "out" (lent to Jan) or "fetched" (a groom had
-// to lead him back from where Jan left him; in the stable's care again).
+// to lead him back from where Jan left him; in the stable's care again), "returning" (a groom
+// is still leading him in, handed back or fetched; he can be lent again at once).
 VAR horse_state = "stable"
+// Why he was last fetched: "dark" (left out alone after the gates shut) or "long" (left alone
+// half a day).
+VAR horse_fetched = "long"
 
 EXTERNAL give_item(id)
 EXTERNAL take_item(id)
