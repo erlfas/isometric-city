@@ -48,6 +48,7 @@ watch.day.e1.hail.02 # hint:hint.choose
     jan.e1.letter.refuse.02
     -> letter
 - watch.day.e1.way.01 # gesture:point@town_hall
+~ journal("journal.claim.watch_day.way")
 watch.day.e1.way.02 # hint:hint.esc
 - (way)
 * [choice.e1.ask.scribe]
@@ -55,6 +56,7 @@ watch.day.e1.way.02 # hint:hint.esc
     watch.day.e1.drowned.01 # gesture:cross
     watch.day.e1.drowned.02
     watch.day.e1.drowned.03 # gesture:turn_away
+    ~ journal("journal.claim.watch_day.drowned")
     // Jan's own thought, not said to the warden: a toast over him.
     jan.e1.ask.scribe.02 # thought
     -> way

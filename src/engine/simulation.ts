@@ -515,6 +515,52 @@ export class SimulationEngine {
     this.checkBellHour();
   }
 
+  /** Sleep: the clock runs forward to the next `hour` (the unwrapped clock too, so the day
+   *  advances), and everyone is seated for it as by setTime. Returns the hours skipped. */
+  public skipTo(hour: number): number {
+    let dh = (((hour - this.simTimeHours) % 24) + 24) % 24;
+    if (dh < 1e-6) dh = 24;
+    this.clock += dh;
+    this.setTime(hour);
+    return dh;
+  }
+
+  /** A save loaded: the unwrapped clock and the hour, everyone seated for it. */
+  public restoreClock(clock: number, hour: number): void {
+    if (Number.isFinite(clock) && clock >= 0) this.clock = clock;
+    this.setTime(hour);
+  }
+
+  /** Put a controlled citizen inside a building at once (a save loaded), on a slot for their
+   *  state. False if there is no such building with a door, or the citizen is carried. */
+  public placeInside(id: string, parcelId: string): boolean {
+    const i = this.indexOf(id);
+    const ag = this.agents[i];
+    const b = this.buildings.byParcel.get(parcelId);
+    if (!ag || !ag.c.controlled || ag.phase === Phase.CARRIED || !b?.doors.length) return false;
+    ag.manual = false; ag.wx = 0; ag.wz = 0; ag.pending = null; ag.pts = null; ag.dest = null;
+    this.releaseDoor(i);
+    this.goInside(i, b, b.doors[0], true);
+    return true;
+  }
+
+  /** Put a controlled citizen at a walkable point out of doors at once, even from indoors or a
+   *  doorway (a save loaded). False if carried or the point is not walkable. */
+  public putControlled(id: string, x: number, z: number): boolean {
+    const i = this.indexOf(id);
+    const ag = this.agents[i];
+    if (!ag || !ag.c.controlled || ag.phase === Phase.CARRIED) return false;
+    if (ag.phase === Phase.INSIDE || ag.phase === Phase.SCRIPT) {
+      this.releaseDoor(i);
+      if (ag.slot) { ag.slot.taken--; ag.slot = null; }
+      ag.inB = null; ag.inDoor = null; ag.inPts = null; ag.inExit = false; ag.qDoor = null; ag.queued = false;
+      this.clearPose(ag.c);
+      ag.c.state = 'RESTING';
+      this.setPhase(ag, Phase.IDLE);
+    }
+    return this.placeControlled(id, x, z);
+  }
+
   // ---------------------------------------------------------------- controlled citizens
 
   /** Index of a citizen by id, -1 if none. */
@@ -603,10 +649,11 @@ export class SimulationEngine {
 
   /**
    * A controlled citizen goes to bed: their own (bedNumber) in their home, walking home first
-   * when elsewhere; they lie there (state SLEEPING) until driven elsewhere. No sleep logic
+   * when elsewhere (settle, already home: put straight on it); they lie there (state SLEEPING)
+   * until driven elsewhere. No sleep logic
    * (time skip, saving) here: that is the game's (docs/rpg_plan.md M4).
    */
-  public restInBed(id: string): boolean {
+  public restInBed(id: string, settle = false): boolean {
     const i = this.indexOf(id);
     const ag = this.agents[i];
     if (!ag || !ag.c.controlled || ag.phase === Phase.CARRIED) return false;
@@ -615,7 +662,7 @@ export class SimulationEngine {
     if (ag.phase === Phase.INSIDE && ag.inB === home && !ag.inExit) {
       ag.toBed = true;
       ag.c.state = 'SLEEPING';
-      this.takeSlot(i, false);
+      this.takeSlot(i, settle);
       return true;
     }
     if (!this.driveTo(id, { x: this.px[i], z: this.pz[i], building: home })) return false;

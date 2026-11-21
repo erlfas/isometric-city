@@ -17,7 +17,8 @@
 //     textContent / innerHTML / title / placeholder / aria-label (UI text lives in lines.en.json);
 //   - items (M3): story/items.json against lines.en.json, public/models/items.glb and the Ink,
 //     both ways (see the items section below).
-// Clue and ending checks come with M4-M6.
+//   - the case (M4): story/case.json's clues, questions, proof sets and places (see below).
+// Ending checks come with M5-M6.
 //
 // usage: node scripts/story_lint.mjs        (exit code 1 on any problem; runs in pre-commit)
 import fs from 'node:fs';
@@ -292,6 +293,45 @@ for (const n of glbNodes) {
   const next = itemsInk.indexOf('\n===', itemsInk.indexOf('\n', start));
   const examine = start < 0 ? '' : itemsInk.slice(start, next < 0 ? undefined : next);
   for (const id of hotIds) if (!examine.includes(`target == "${id}"`)) bad(`items.ink: examine has no look at hotspot "${id}"`);
+}
+
+// ---------------------------------------------------------------- the case (M4)
+// story/case.json (the journal's clues, questions, proof sets and places, src/game/journal.ts):
+//   - C1-C13 (case section 5) each once, with a text line id and a question that exists;
+//   - every title / need / name is a line id (and counts as used);
+//   - proof sets name only case clues, `best` is one, places have numeric x, z, r;
+//   - every add_clue("..") in the Ink is a case clue.
+{
+  const cs = readJson('case.json');
+  const qIds = new Set();
+  for (const q of cs.questions ?? []) {
+    if (!q?.id || qIds.has(q.id)) bad(`case.json: bad or duplicate question ${JSON.stringify(q?.id)}`);
+    qIds.add(q.id);
+    lineRef(q.title, `case.json question ${q.id}.title`);
+  }
+  const clueIds = new Set();
+  for (const c of cs.clues ?? []) {
+    if (!/^C\d+$/.test(c?.id ?? '') || clueIds.has(c.id)) { bad(`case.json: bad or duplicate clue ${JSON.stringify(c?.id)}`); continue; }
+    clueIds.add(c.id);
+    lineRef(c.text, `case.json clue ${c.id}.text`);
+    if (!qIds.has(c.question)) bad(`case.json: clue ${c.id}: question "${c.question}" is not a question`);
+  }
+  for (let n = 1; n <= 13; n++) if (!clueIds.has(`C${n}`)) bad(`case.json: C${n} is missing (the case's clues are C1-C13)`);
+  for (const p of cs.proof ?? []) {
+    lineRef(p.title, `case.json proof ${p.id}.title`);
+    lineRef(p.need, `case.json proof ${p.id}.need`);
+    if (!Array.isArray(p.any) || !p.any.length) bad(`case.json: proof ${p.id} has no clue sets`);
+    for (const set of p.any ?? []) for (const c of set) if (!clueIds.has(c)) bad(`case.json: proof ${p.id}: ${c} is not a clue`);
+  }
+  if (!['motive', 'link', 'opportunity'].every((id) => (cs.proof ?? []).some((p) => p.id === id))) bad('case.json: proof needs motive, link and opportunity');
+  if (!clueIds.has(cs.best)) bad(`case.json: best ${JSON.stringify(cs.best)} is not a clue`);
+  for (const p of cs.places ?? []) {
+    lineRef(p.name, `case.json place ${p.id}.name`);
+    if (![p.x, p.z, p.r].every(Number.isFinite)) bad(`case.json: place ${p.id}: x, z, r must be numbers`);
+  }
+  for (const [n, src] of inkSrc) {
+    for (const m of src.matchAll(/\badd_clue\(\s*"([^"]+)"\s*\)/g)) if (!clueIds.has(m[1])) bad(`ink ${n}: add_clue("${m[1]}") is not a clue of case.json`);
+  }
 }
 
 // ---------------------------------------------------------------- the game's own text

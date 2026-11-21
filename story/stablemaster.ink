@@ -29,6 +29,7 @@
     jan.stable.ask.01
     stable.master.ask.01
     stable.master.ask.02 # gesture:point@stable_yard
+    ~ journal("journal.claim.stablemaster.ask")
     -> ask
 + [choice.stable.bye]
     jan.stable.bye.01
@@ -40,6 +41,7 @@ jan.stable.lend.01
 stable.master.lend.01 # gesture:nod
 stable.master.lend.02
 stable.master.lend.04
+~ journal("journal.claim.stablemaster.lend")
 stable.master.lend.03 # gesture:point@stable_yard
 ~ horse("lend")
 -> END

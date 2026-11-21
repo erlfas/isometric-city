@@ -38,6 +38,14 @@ import { SatchelPanel } from './game/ui/satchel-panel';
 import { ItemHud } from './game/ui/item-hud';
 import { Riding } from './game/riding';
 import { RideHud } from './game/ui/ride-hud';
+import { Journal, loadCase, timeText } from './game/journal';
+import { JournalPlay } from './game/journal-play';
+import { JournalPanel, JOURNAL_TABS } from './game/ui/journal-panel';
+import { AutoSave, SaveSlot, applySave, gatherSave, type SaveData, type SaveDeps } from './game/save';
+import { Sleep } from './game/sleep';
+import { TitleScreen } from './game/ui/title-screen';
+import { fill } from './game/inventory';
+import { L } from './game/lines';
 import type { GameDebug } from './debug-hooks';
 
 async function bootstrap() {
@@ -51,12 +59,15 @@ async function bootstrap() {
   const plan: CityPlan = await response.json();
   // The story (compiled Ink) and every line of text it shows (scripts/build_story.mjs).
   // The items and the hotspots in the town (story/items.json, M3).
-  const [story, lines, itemsData] = await Promise.all([GameStory.load(), Lines.load(), loadItems()]);
-  // A new game opens at the wagon (E1, src/game/opening.ts). Developer views (any debug hash,
-  // debug-hooks.ts) skip it and keep M1's start, so screenshots and perf runs are as before;
-  // `#opening` (with other parameters or alone) forces it.
+  // The case (story/case.json, M4): the journal's clues, proof sets and places.
+  const [story, lines, itemsData, caseData] = await Promise.all([GameStory.load(), Lines.load(), loadItems(), loadCase()]);
+  // The game starts on the title screen (M4: Continue / New game / Settings); New game opens at
+  // the wagon (E1, src/game/opening.ts). Developer views (any debug hash, debug-hooks.ts) skip
+  // both and keep M1's start, unsaved, so screenshots and perf runs are as before; `#opening`
+  // forces the opening (no title, no saves), `#title` the title screen (and saving).
   const hashParams = new URLSearchParams(location.hash.slice(1));
-  const playOpening = !import.meta.env.DEV || location.hash.length <= 1 || hashParams.has('opening');
+  const titleMode = !import.meta.env.DEV || location.hash.length <= 1 || hashParams.has('title');
+  const playOpening = !titleMode && hashParams.has('opening');
 
   // 2. Setup Canvases
   const webglCanvas = document.getElementById('webgl-canvas') as HTMLCanvasElement;
@@ -153,7 +164,7 @@ async function bootstrap() {
     const v = opening.firstView();
     threeRenderer.snapTo(v.x, v.z, v.zoom, q);
   } else opening.phase = 'done';
-  // Day 1 begins now (Ink's `day`).
+  // Day 1 begins now (Ink's `day`); New game and Continue set it again.
   story.setStart(sim.clockHours, sim.simTimeHours);
   // The postilion can be talked to while the wagon stands (he sits his horse; wagon.ts).
   conversation.carriedTalkable = (c) => sim.indexOf(c.id) === wagon.postilion && Math.abs(wagon.motion()?.v ?? 0) < 0.01;
@@ -219,7 +230,7 @@ async function bootstrap() {
   rideHud.onSlower = () => riding.slower();
   rideHud.onFaster = () => riding.faster();
   riding.onToast = say;
-  riding.paused = () => conversation.open || items.satchelOpen;
+  riding.paused = () => conversation.open || items.satchelOpen || journalPlay.open || (sleep.busy && sleep.phase !== 'tobed');
   // A click on the horse or M: a walk to a hotspot or a reach is called off first.
   riding.beforeMount = () => items.yieldToRide();
   riding.onStatus = (s) => {
@@ -228,6 +239,112 @@ async function bootstrap() {
     story.setVariable('horse_state', riding.storyState);
     story.setVariable('horse_fetched', riding.fetchedWhy);
   };
+
+  // The journal (M4, src/game/journal.ts): clues with their source, people met, the case.
+  const journal = new Journal(caseData, story);
+  journal.now = () => ({ day: story.dayAt(sim.clockHours), hour: sim.simTimeHours, x: player.x, z: player.z });
+  journal.talkingTo = () => {
+    const c = conversation.open ? conversation.partner : null;
+    const sp = c ? story.cast.get(c.id) : undefined;
+    return c && sp ? { speaker: sp, citizen: c.id } : null;
+  };
+  const journalPanel = new JournalPanel(app);
+  const journalPlay = new JournalPlay({ sim, audio, player, story, lines, inventory, hotspots, conversation, portraits,
+    journal, panel: journalPanel });
+  journalPlay.onToast = say;
+  // one book open at a time: the journal shuts the satchel (the satchel shuts it: frame())
+  journalPlay.beforeOpen = () => { if (items.satchelOpen) { if (items.satchelMode !== 'browse') return false; items.closeSatchel(true); } return true; };
+  conversation.onOpened = (c, isStory) => {
+    const sp = story.cast.get(c.id);
+    if (isStory && sp) journal.meet(sp, c.id);
+    if (journalPlay.open) journalPlay.close();
+  };
+
+  // Sleep (M4, src/game/sleep.ts): his bed skips to matins, then the game saves.
+  const sleep = new Sleep({ sim, renderer: threeRenderer, player, gates, riding, horses, story }, app);
+  sleep.onToast = say;
+  sleep.free = () => !conversation.active && !items.satchelOpen && !journalPlay.open && !items.busy && opening.phase === 'done';
+  sleep.beforeSkip = () => { items.restore(null, items.selectedId); if (journalPlay.open) journalPlay.close(); };
+
+  // The save slot and autosave (M4, src/game/save.ts); only a game begun from the title screen saves.
+  const slot = new SaveSlot();
+  const saveDeps: SaveDeps = { sim, renderer: threeRenderer, horses, story, player, gates, riding, opening,
+    journal: journalPlay, items, hotspots };
+  const quietForSave = () => !title?.open && (opening.phase === 'done' || opening.phase === 'resume')
+    && !conversation.active && !items.satchelOpen && !journalPlay.open && !items.busy && !sleep.busy
+    && riding.status !== 'mounting' && riding.status !== 'dismounting' && riding.status !== 'approach'
+    && sim.controlState(player.jan.id)?.phase !== 'SCRIPT';
+  const autosave = new AutoSave(slot, () => gatherSave(saveDeps), quietForSave, () => Object.fromEntries(journalPlay.pictures));
+  const savedMark = document.createElement('div');
+  savedMark.className = 'saved-mark';
+  savedMark.textContent = L('ui.save.saved');
+  app.appendChild(savedMark);
+  autosave.onSaved = () => { savedMark.classList.remove('show'); void savedMark.offsetWidth; savedMark.classList.add('show'); };
+  sleep.afterSkip = () => { autosave.now('sleep', true); };
+  conversation.onClosed = () => autosave.request('conversation');
+  {
+    const was = journal.onChange;
+    journal.onChange = (what) => { was?.(what); autosave.request(what); };
+    const item = story.onItem;
+    story.onItem = (id, added) => { item?.(id, added); autosave.request('item'); };
+  }
+
+  // The title screen (M4): Continue / New game / Settings over the town, the clock held.
+  let title: TitleScreen | null = null;
+  /** Begin play from the title screen: saving on, the clock going, the screen fading in. */
+  const beginPlay = () => {
+    title?.close();
+    document.body.classList.remove('in-title');
+    sim.releaseClock();
+    autosave.enabled = slot.storage;
+    audio.init();
+  };
+  const fadeIn = () => {
+    const f = document.createElement('div');
+    f.className = 'game-fade';
+    app.appendChild(f);
+    requestAnimationFrame(() => requestAnimationFrame(() => { f.style.opacity = '0'; }));
+    setTimeout(() => f.remove(), 1600);
+  };
+  const newGame = () => {
+    slot.clear();
+    beginPlay();
+    const q = opening.start(wagon, app);
+    const v = opening.firstView();
+    threeRenderer.snapTo(v.x, v.z, v.zoom, q);
+    story.setStart(sim.clockHours, sim.simTimeHours);
+  };
+  const continueGame = (data: SaveData) => {
+    beginPlay();
+    applySave(saveDeps, data);
+    for (const [k, v] of Object.entries(slot.readPortraits())) if (typeof v === 'string' && v.startsWith('data:image/')) journalPlay.pictures.set(k, v);
+    journalPlay.refresh();
+    fadeIn();
+  };
+  if (titleMode) {
+    const read = slot.read();
+    const data = read.status === 'ok' ? read.data : null;
+    let info: string | null = null;
+    if (data) {
+      const st = data.story.start;
+      const day = 1 + Math.floor((st.hour + data.clock - st.clock) / 24);
+      const where = journal.placeName(journal.placeAt(data.jan.x, data.jan.z));
+      info = fill('ui.title.continue.info', { day: String(day), time: timeText(data.hour), where });
+    }
+    sim.holdClock();
+    document.body.classList.add('in-title');
+    threeRenderer.snapTo(-10, -20, 62, 0); // the market and the town hall, behind the title
+    title = new TitleScreen(app, {
+      continueInfo: info,
+      note: !slot.storage ? L('ui.title.nostorage') : read.status === 'bad' || read.status === 'old' ? L('ui.title.badsave') : null,
+      wouldLose: !!data,
+      sound: () => !audio.isMuted, music: () => audio.musicOn && !audio.isMuted,
+    });
+    title.onNew = newGame;
+    title.onContinue = () => { if (data) continueGame(data); };
+    title.onSound = () => { audio.init(); audio.toggleMute(); showAudioState(); };
+    title.onMusic = () => { audio.init(); audio.toggleMusic(); showAudioState(); };
+  }
 
   // The bells ring (the HUD shows which); no chronicle line for each.
   sim.onBellToll = (_bellName: string, hour: number) => audio.tollHour(hour);
@@ -307,6 +424,8 @@ async function bootstrap() {
   function handleSelection(screenX: number, screenY: number, run = false) {
     audio.init();
     if (conversation.tapGuard) return; // the rest of the click (or double-click) on Talk
+    if (title?.open || sleep.busy) return;
+    if (journalPlay.open) { journalPlay.close(); return; } // a tap beside the book closes it
     if (items.satchelOpen) { if (items.satchelMode === 'browse') items.closeSatchel(); return; } // a tap beside it closes it
     if (conversation.open) { conversation.advance(); return; } // a tap on the town goes on too
     // The horse first (mount it; in the saddle a click rides there, a double-click a gait faster)
@@ -314,7 +433,7 @@ async function bootstrap() {
     interact.tap(screenX, screenY, lastPointer !== 'mouse', run || shiftDown);
   }
   // While talking, or with the satchel open, the camera holds its framing: no pan, zoom or turn.
-  const camFree = () => !conversation.open && !items.satchelOpen;
+  const camFree = () => !conversation.open && !items.satchelOpen && !journalPlay.open && !title?.open && !sleep.busy;
   let lastPointer = 'mouse', shiftDown = false;
   window.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; shiftDown = e.shiftKey; }, { capture: true });
   const handleDoubleTap = (x: number, y: number) => handleSelection(x, y, true);
@@ -432,6 +551,18 @@ async function bootstrap() {
   window.addEventListener('keydown', (e) => {
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
     const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
+    // The title screen and a night's sleep take every key.
+    if (title?.open) { title.key(e); return; }
+    if (sleep.busy && sleep.phase !== 'tobed') return;
+    // The journal open: Esc or J close it, the arrows (or 1-3) turn to a tab; nothing else acts.
+    const journalKey = plain && (e.key === 'j' || e.key === 'J');
+    if (journalPlay.open) {
+      const k = JOURNAL_TABS.indexOf(journalPanel.tab);
+      if (plain && (e.key === 'Escape' || journalKey)) { e.preventDefault(); if (!e.repeat) journalPlay.close(); }
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); journalPlay.showTab(JOURNAL_TABS[(k + (e.key === 'ArrowRight' ? 1 : 2)) % 3]); }
+      else if (/^Digit[1-3]$/.test(e.code)) { e.preventDefault(); journalPlay.showTab(JOURNAL_TABS[Number(e.code.slice(5)) - 1]); }
+      return;
+    }
     // The satchel open: Esc, I or Tab close it (in a conversation's show: back to the choices);
     // nothing else acts meanwhile.
     const satchelKey = plain && (e.key === 'Tab' || e.key === 'i' || e.key === 'I');
@@ -447,6 +578,11 @@ async function bootstrap() {
     // acts meanwhile (browser keys pass: only the keys used are prevented). I / Tab bring a
     // toast while talking or walking up to someone ("Show him something..." opens it).
     if (conversation.key(e)) { e.preventDefault(); return; }
+    if (journalKey) {
+      e.preventDefault();
+      if (!e.repeat) journalPlay.request();
+      return;
+    }
     if (satchelKey) {
       e.preventDefault();
       if (!e.repeat) items.requestSatchel();
@@ -518,6 +654,10 @@ async function bootstrap() {
     items.update(dt);
     // The horse: ridden, getting up or down, standing where Jan left it; Jan on the saddle.
     riding.update(dt);
+    // The journal and the satchel: one open at a time; sleep; autosave at quiet moments.
+    if (journalPlay.open && items.satchelOpen) journalPlay.close();
+    sleep.update(dt);
+    autosave.update(dt);
 
     // 2. Update Three.js camera & lighting
     threeRenderer.updateCamera(dt);
@@ -585,6 +725,7 @@ async function bootstrap() {
     // 3. Render 3D Scene with PCF soft shadows
     threeRenderer.render();
     conversation.afterRender(); // portraits, drawn from this frame's poses
+    journalPlay.afterRender(); // those portraits kept for the journal's People
 
     // 4. Render 2.5D Speech Bubbles and Hover Prompt on Overlay Canvas
     renderOverlayUI(overlayCtx, threeRenderer);
@@ -733,6 +874,38 @@ async function bootstrap() {
       hotspotPlacements: (id) => (hotspots.byId.get(id)?.placements ?? [])
         .filter((p) => p.i >= 0).map((p) => ({ i: p.i, ...threeRenderer.placementState(p.i) })),
       setFlag: (name) => story.setFlag(name),
+      // Journal, sleep, saving, the title screen (M4, scripts/save_check.mjs)
+      journal: {
+        state: () => journalPlay.debugState(),
+        open: (tab) => journalPlay.request(tab),
+        close: () => journalPlay.close(),
+        tab: (t) => journalPlay.showTab(t),
+        tabScreen: (t) => journalPanel.tabCentre(t),
+        button: () => journalPanel.buttonCentre(),
+        view: () => journalPlay.view(),
+      },
+      save: {
+        gather: () => gatherSave(saveDeps),
+        write: () => { const d = gatherSave(saveDeps); return slot.write(d) ? d : null; },
+        read: () => slot.read(),
+        apply: (d) => applySave(saveDeps, d),
+        clear: () => slot.clear(),
+        quiet: () => quietForSave(),
+        auto: () => ({ enabled: autosave.enabled, count: autosave.count, lastReason: autosave.lastReason, waiting: autosave.waiting }),
+        advance: (secs) => autosave.debugAdvance(secs),
+        portraits: () => Object.keys(slot.readPortraits()),
+      },
+      sleep: {
+        request: () => sleep.request(),
+        night: () => sleep.debugNight(),
+        state: () => ({ phase: sleep.phase, nights: sleep.nights, lastSkip: sleep.lastSkip, atHome: sleep.atHome,
+          button: sleep.button.style.display !== 'none' && sleep.button.isConnected }),
+        button: () => { const r = sleep.button.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; },
+      },
+      title: () => (title ? { open: title.open, continue: title.centre('continue'), new: title.centre('new'),
+        settings: title.centre('settings'), newLabel: title.newLabel } : null),
+      clock: () => ({ clock: sim.clockHours, hour: sim.simTimeHours, day: story.dayAt(sim.clockHours), held: sim.clockHeld,
+        start: story.startPoint }),
       // Riding (stable plan M6, scripts/ride_check.mjs)
       ride: {
         state: () => riding.debugState(),

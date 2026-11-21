@@ -708,6 +708,9 @@ export class Horses {
     return this.paddock ? { x: this.paddock.x, z: this.paddock.z } : null;
   }
 
+  /** A clock set from outside (a save loaded): every horse re-placed for the hour next update. */
+  resync(): void { this.lastHour = NaN; }
+
   /** Back to their day: everyone re-placed for the hour. */
   endLineup(): void {
     this.lineup = null;

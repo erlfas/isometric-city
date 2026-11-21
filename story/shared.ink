@@ -24,6 +24,7 @@ EXTERNAL set_flag(name)
 EXTERNAL has_flag(name)
 EXTERNAL gesture(name)
 EXTERNAL horse(what)
+EXTERNAL journal(line)
 
 === function give_item(id) ===
 ~ return
@@ -49,6 +50,11 @@ EXTERNAL horse(what)
 // "lend": the stablemaster lends Siwek (a groom saddles him in the yard); "return": he takes
 // him back (a groom leads him home from where he stands).
 === function horse(what) ===
+~ return
+
+// Jan notes in his journal what the person he talks to claimed (a line id; the journal's People
+// page, src/game/journal.ts). Noted once per line.
+=== function journal(line) ===
 ~ return
 
 // The standing "Show him something..." option with nothing in the satchel (otherwise the

@@ -206,6 +206,18 @@ export class Opening {
     if (this.warden) this.conversation.gameHolds.delete(this.warden.id);
   }
 
+  /** From a save: done, or the questioning still to finish (the warden at his post; talking to
+   *  him takes it up, as after Esc; he does not call after Jan again). */
+  restore(phase: 'done' | 'resume'): void {
+    this.fadeEl?.remove();
+    this.fadeEl = null;
+    this.hintIn = -1;
+    if (this.warden) this.conversation.gameHolds.delete(this.warden.id);
+    if (phase === 'done' || !this.warden || this.story.flags.has('e1_done')) { this.phase = 'done'; return; }
+    this.phase = 'resume';
+    this.calledOut = true;
+  }
+
   private finish(): void {
     if (this.conversation.active) return;
     this.letGo();

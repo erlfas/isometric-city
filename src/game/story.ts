@@ -33,6 +33,18 @@ export interface StoryLine {
   thought: boolean;
 }
 
+/** Who or what a clue came from: a person (story speaker id, or "" with the citizen's name), a
+ *  hotspot in the town, or an item in the satchel. */
+export interface StorySource { kind: 'person' | 'hotspot' | 'item'; id: string; name?: string }
+
+export interface StorySnapshot {
+  /** inkjs state JSON (variables, visits, flows). */
+  ink: string;
+  flags: string[]; items: string[]; clues: string[];
+  /** When the game began (story.ts dayAt). */
+  start: { clock: number; hour: number };
+}
+
 export type AmbientGroup = 'guard' | 'merchant' | 'clergy' | 'craft' | 'baker' | 'brewer' | 'butcher' | 'labour' | 'stable';
 
 /** Which generic replies a citizen gives (story/ambient.ink), by trade. */
@@ -91,8 +103,36 @@ export class GameStory {
     s.BindExternalFunction('has_flag', (name: string) => this.flags.has(name), true);
     s.BindExternalFunction('gesture', (name: string) => { this.onGesture?.(name); }, false);
     s.BindExternalFunction('horse', (what: string) => { this.onHorse?.(what); }, false);
+    s.BindExternalFunction('journal', (line: string) => { this.onNote?.(line); }, false);
     this.story = s;
   }
+
+  /** Ink `journal(line)`: what the person Jan talks to claimed, for the journal's People page. */
+  onNote: ((lineId: string) => void) | null = null;
+  /** Where the story is being told from now: set by the conversation (a person) and by the
+   *  items (a hotspot or an item looked at), read when a clue is logged (journal.ts). */
+  source: StorySource | null = null;
+
+  /** Everything of the story a save needs (plain data). */
+  snapshot(): StorySnapshot {
+    return {
+      ink: this.story.state.ToJson(),
+      flags: [...this.flags], items: [...this.items], clues: [...this.clues],
+      start: { ...this.start },
+    };
+  }
+
+  /** Back to a snapshot (no callbacks fire: the caller refreshes what shows the story). */
+  restore(s: StorySnapshot): void {
+    if (this.story.state.currentFlowName !== 'DEFAULT_FLOW') this.story.SwitchToDefaultFlow();
+    this.story.state.LoadJson(s.ink);
+    this.flags.clear(); for (const f of s.flags) this.flags.add(f);
+    this.items.clear(); for (const i of s.items) this.items.add(i);
+    this.clues.clear(); for (const c of s.clues) this.clues.add(c);
+    this.start = { clock: s.start.clock, hour: s.start.hour };
+  }
+
+  get startPoint(): { clock: number; hour: number } { return { ...this.start }; }
 
   static async load(url = '/story/main.json'): Promise<GameStory> {
     const json = await fetch(url).then((r) => r.json());

@@ -1,0 +1,42 @@
+{
+  "_doc": "The case as data (RPG M4; docs/story/case_drowned_scribe.md sections 5 and 3): the clues the journal logs (src/game/journal.ts), the questions its Findings page groups them by, the council's proof sets (The Case page), and the named places a clue's or a meeting's source is placed at. Every text is a line id (story/lines.en.json, through L()). clues: id = the case's C1-C13, text = the journal's line, question = the group, key = needed for the full proof (bold in the case). proof: each set is met when any one of its `any` lists is wholly found; full proof = motive and (link or opportunity); best = full proof with C13 (`best`). places: x, z, r (m) in world coordinates; the first one (most particular first) within r of the point wins. Checked by scripts/story_lint.mjs.",
+  "questions": [
+    { "id": "how", "title": "journal.q.how" },
+    { "id": "who", "title": "journal.q.who" },
+    { "id": "what", "title": "journal.q.what" }
+  ],
+  "clues": [
+    { "id": "C1", "text": "clue.c1", "question": "what" },
+    { "id": "C2", "text": "clue.c2", "question": "what", "key": true },
+    { "id": "C3", "text": "clue.c3", "question": "how" },
+    { "id": "C4", "text": "clue.c4", "question": "how" },
+    { "id": "C5", "text": "clue.c5", "question": "who" },
+    { "id": "C6", "text": "clue.c6", "question": "what" },
+    { "id": "C7", "text": "clue.c7", "question": "who", "key": true },
+    { "id": "C8", "text": "clue.c8", "question": "what" },
+    { "id": "C9", "text": "clue.c9", "question": "who" },
+    { "id": "C10", "text": "clue.c10", "question": "who", "key": true },
+    { "id": "C11", "text": "clue.c11", "question": "who" },
+    { "id": "C12", "text": "clue.c12", "question": "what", "key": true },
+    { "id": "C13", "text": "clue.c13", "question": "what", "key": true }
+  ],
+  "proof": [
+    { "id": "motive", "title": "case.motive", "need": "case.motive.need", "any": [["C13"], ["C2", "C1"]] },
+    { "id": "link", "title": "case.link", "need": "case.link.need", "any": [["C7"]] },
+    { "id": "opportunity", "title": "case.opportunity", "need": "case.opportunity.need", "any": [["C10"], ["C11"]] }
+  ],
+  "best": "C13",
+  "places": [
+    { "id": "gate_krakow", "name": "place.gate_krakow", "x": -168, "z": -84, "r": 32 },
+    { "id": "town_hall", "name": "place.town_hall", "x": 0, "z": 0, "r": 22 },
+    { "id": "market", "name": "place.market", "x": 0, "z": 0, "r": 45 },
+    { "id": "stable", "name": "place.stable", "x": -245, "z": 118, "r": 40 },
+    { "id": "lodging", "name": "place.lodging", "x": -235, "z": -120, "r": 14 },
+    { "id": "fara", "name": "place.fara", "x": 130, "z": 20, "r": 25 },
+    { "id": "friary", "name": "place.friary", "x": -60, "z": -90, "r": 25 },
+    { "id": "bridge", "name": "place.bridge", "x": 96.5, "z": -194.8, "r": 18 },
+    { "id": "mill", "name": "place.mill", "x": 128.5, "z": -215.2, "r": 20 },
+    { "id": "town", "name": "place.town", "x": 0, "z": 0, "r": 160 },
+    { "id": "outside", "name": "place.outside", "x": 0, "z": 0, "r": 600 }
+  ]
+}

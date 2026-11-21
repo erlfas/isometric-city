@@ -110,6 +110,8 @@ export class Conversation {
   carriedTalkable: ((c: Citizen) => boolean) | null = null;
   /** The conversation has ended (by the story, Esc, the close button, or the partner leaving). */
   onClosed: ((partner: Citizen, knot: string) => void) | null = null;
+  /** A conversation has opened (story: with a story speaker, not ambient chatter). */
+  onOpened: ((partner: Citizen, story: boolean) => void) | null = null;
   /** A one-line toast (line id) near Jan. */
   onToast: ((lineId: string) => void) | null = null;
   /** "Show him something..." (or a story choice labelled choice.show.*): open the satchel to
@@ -239,6 +241,9 @@ export class Conversation {
     this.panel.setBacklogAvailable(false);
     this.panel.show();
     this.story.setClock(this.story.dayAt(this.sim.clockHours), this.sim.simTimeHours);
+    // clues found from here on came from them (journal.ts)
+    this.story.source = { kind: 'person', id: this.story.cast.get(c.id) ?? '', name: c.name };
+    this.onOpened?.(c, k.story);
     this.story.begin(this.knot, this.args);
     this.step();
   }
@@ -466,6 +471,7 @@ export class Conversation {
     this.ahead = null;
     this.aside = [];
     this.choicesShown = [];
+    this.story.source = null;
     this.onClosed?.(c, this.knot);
   }
 

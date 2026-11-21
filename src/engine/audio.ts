@@ -261,7 +261,7 @@ export class Soundscape {
     this.inDialogue = on;
     const ctx = this.ctx;
     if (!ctx) return;
-    this.townBus.gain.setTargetAtTime(this.inDialogue || this.inSatchel ? DIALOGUE_DUCK : 1, ctx.currentTime, 0.1);
+    this.townBus.gain.setTargetAtTime(this.inDialogue || this.inSatchel || this.inJournal ? DIALOGUE_DUCK : 1, ctx.currentTime, 0.1);
     if (!on) this.stopVoice();
   }
 
@@ -273,7 +273,17 @@ export class Soundscape {
     this.inSatchel = on;
     const ctx = this.ctx;
     if (!ctx) return;
-    this.townBus.gain.setTargetAtTime(this.inDialogue || this.inSatchel ? DIALOGUE_DUCK : 1, ctx.currentTime, 0.1);
+    this.townBus.gain.setTargetAtTime(this.inDialogue || this.inSatchel || this.inJournal ? DIALOGUE_DUCK : 1, ctx.currentTime, 0.1);
+  }
+
+  private inJournal = false;
+
+  /** The journal opens or closes (src/game/journal-play.ts): the town ducks as for the satchel. */
+  public setJournal(on: boolean): void {
+    this.inJournal = on;
+    const ctx = this.ctx;
+    if (!ctx) return;
+    this.townBus.gain.setTargetAtTime(this.inDialogue || this.inSatchel || this.inJournal ? DIALOGUE_DUCK : 1, ctx.currentTime, 0.1);
   }
 
   /** The items' sounds, not positioned: something taken (coins and keys jingle, the rest
@@ -472,7 +482,7 @@ export class Soundscape {
     // The town (every positioned sound, the beds and their reverb) on one bus, which the
     // dialogue ducks; the music and the dialogue's own sounds (uiBus) go round it.
     this.townBus = ctx.createGain();
-    this.townBus.gain.value = this.inDialogue || this.inSatchel ? DIALOGUE_DUCK : 1;
+    this.townBus.gain.value = this.inDialogue || this.inSatchel || this.inJournal ? DIALOGUE_DUCK : 1;
     this.townBus.connect(master);
     this.uiBus = ctx.createGain();
     this.uiBus.gain.value = 0.9;

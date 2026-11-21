@@ -136,7 +136,51 @@ export interface GameDebug {
   setFlag(name: string): void;
   /** Riding (stable plan M6, src/game/riding.ts; scripts/ride_check.mjs). */
   ride: RideDebug;
+  // ---- journal, sleep, saving, title (M4; scripts/save_check.mjs)
+  journal: {
+    /** Open, tab, unread, clock hold, the entries, the proof sets, the verdict, the shown text. */
+    state(): ReturnType<import('./game/journal-play').JournalPlay['debugState']>;
+    /** As J / the button: false (with a toast) while talking. */
+    open(tab?: JournalTab): boolean;
+    close(): void;
+    tab(t: JournalTab): void;
+    tabScreen(t: JournalTab): { x: number; y: number } | null;
+    button(): { x: number; y: number };
+    view(): import('./game/ui/journal-panel').JournalView;
+  };
+  save: {
+    /** The save as it would be written now. */
+    gather(): SaveData;
+    /** Write the slot now (quiet or not); the data, or null if storage failed. */
+    write(): SaveData | null;
+    read(): import('./game/save').SlotRead;
+    /** Put the game into a saved state (as Continue does). */
+    apply(d: SaveData): void;
+    clear(): void;
+    /** A quiet moment (an autosave may happen now). */
+    quiet(): boolean;
+    auto(): { enabled: boolean; count: number; lastReason: string; waiting: string | null };
+    /** Run the autosave timer on by this many seconds. */
+    advance(secs: number): void;
+    portraits(): string[];
+  };
+  sleep: {
+    /** The bed button: to bed, then the night (false: not at home, or busy). */
+    request(): boolean;
+    /** The night at once (he must be at home): no walk, no fade. */
+    night(): boolean;
+    state(): { phase: string; nights: number; lastSkip: number; atHome: boolean; button: boolean };
+    button(): { x: number; y: number };
+  };
+  /** The title screen (hash #title or none), or null when it was skipped. */
+  title(): { open: boolean; continue: { x: number; y: number; disabled: boolean }; new: { x: number; y: number; disabled: boolean };
+    settings: { x: number; y: number; disabled: boolean }; newLabel: string } | null;
+  /** The sim clock (unwrapped hours), the hour, the story's day, the hold, the story's start. */
+  clock(): { clock: number; hour: number; day: number; held: boolean; start: { clock: number; hour: number } };
 }
+
+type JournalTab = import('./game/ui/journal-panel').JournalTab;
+type SaveData = import('./game/save').SaveData;
 
 type Riding = import('./game/riding').Riding;
 type RideState = import('./game/riding').RideState;

@@ -149,7 +149,7 @@ export class ItemPlay {
       this.refreshTiles();
     };
     const clue = d.story.onClue;
-    d.story.onClue = (id) => { clue?.(id); this.onToast?.('ui.clue.noted'); };
+    d.story.onClue = (id) => { clue?.(id); };
   }
 
   get satchelOpen(): boolean { return this.satchel.open; }
@@ -258,6 +258,23 @@ export class ItemPlay {
     this.hud.setHeld(fill('ui.hold.label', { item: this.inv.name(id) }), this.views.icon(id));
     return true;
   }
+
+  /** From a save: no pick-up under way, the satchel shut, the item in hand and the one selected. */
+  restore(held: string | null, selected: string | null): void {
+    this.cancelAction();
+    this.choose(null);
+    this.closeSatchel(true);
+    this.drop();
+    this.remarks.clear();
+    this.selected = selected && this.inv.has(selected) ? selected : this.inv.list[0] ?? null;
+    if (held && this.inv.has(held)) {
+      this.held = held;
+      this.hud.setHeld(fill('ui.hold.label', { item: this.inv.name(held) }), this.views.icon(held));
+    }
+  }
+
+  /** Busy with a hotspot: walking to it, reaching (saves wait). */
+  get busy(): boolean { return !!this.action; }
 
   /** Put the item back in the satchel. */
   drop(): void {
@@ -573,7 +590,11 @@ export class ItemPlay {
   /** Run an items knot in its own flow and say its lines as Jan's remarks. */
   private sayAside(knot: string, args: string[]): void {
     this.story.setClock(this.story.dayAt(this.sim.clockHours), this.sim.simTimeHours);
-    const out = this.story.aside(knot, args).map((l) => l.id);
+    // what a clue found now came from (journal.ts): the hotspot or the item looked at
+    const was = this.story.source, target = args[0] ?? '';
+    if (!this.conv.open) this.story.source = this.hot.byId.has(target) ? { kind: 'hotspot', id: target } : { kind: 'item', id: target };
+    let out: string[];
+    try { out = this.story.aside(knot, args).map((l) => l.id); } finally { this.story.source = was; }
     this.said.push(...out);
     if (this.said.length > SAID_KEPT) this.said.splice(0, this.said.length - SAID_KEPT);
     this.remarks.say(out);
