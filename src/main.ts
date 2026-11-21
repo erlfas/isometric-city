@@ -263,7 +263,8 @@ async function bootstrap() {
   // Sleep (M4, src/game/sleep.ts): his bed skips to matins, then the game saves.
   const sleep = new Sleep({ sim, renderer: threeRenderer, player, gates, riding, horses, story }, app);
   sleep.onToast = say;
-  sleep.free = () => !conversation.active && !items.satchelOpen && !journalPlay.open && !items.busy && opening.phase === 'done';
+  sleep.free = () => !conversation.active && !items.satchelOpen && !journalPlay.open && !items.busy
+    && (opening.phase === 'done' || opening.phase === 'resume');
   sleep.beforeSkip = () => { items.restore(null, items.selectedId); if (journalPlay.open) journalPlay.close(); };
 
   // The save slot and autosave (M4, src/game/save.ts); only a game begun from the title screen saves.
@@ -333,6 +334,7 @@ async function bootstrap() {
     }
     sim.holdClock();
     document.body.classList.add('in-title');
+    sim.setTime(10); // the town by day behind the title (New game and Continue set the clock)
     threeRenderer.snapTo(-10, -20, 62, 0); // the market and the town hall, behind the title
     title = new TitleScreen(app, {
       continueInfo: info,
@@ -559,6 +561,7 @@ async function bootstrap() {
     if (journalPlay.open) {
       const k = JOURNAL_TABS.indexOf(journalPanel.tab);
       if (plain && (e.key === 'Escape' || journalKey)) { e.preventDefault(); if (!e.repeat) journalPlay.close(); }
+      else if (plain && (e.key === 'Tab' || e.key === 'i' || e.key === 'I')) { e.preventDefault(); if (!e.repeat) { journalPlay.close(); items.requestSatchel(); } }
       else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); journalPlay.showTab(JOURNAL_TABS[(k + (e.key === 'ArrowRight' ? 1 : 2)) % 3]); }
       else if (/^Digit[1-3]$/.test(e.code)) { e.preventDefault(); journalPlay.showTab(JOURNAL_TABS[Number(e.code.slice(5)) - 1]); }
       return;
@@ -571,6 +574,9 @@ async function bootstrap() {
         e.preventDefault();
         if (e.repeat) return; // a key held down does not open and shut it over and over
         if (items.satchelMode === 'show') items.pickToShow(null); else items.closeSatchel();
+      } else if (journalKey && items.satchelMode === 'browse') {
+        e.preventDefault();
+        if (!e.repeat) journalPlay.request(); // the satchel shuts, the journal opens
       }
       return;
     }

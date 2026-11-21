@@ -8,7 +8,7 @@ import type { GameStory } from './story';
 import { L } from './lines';
 
 /**
- * Sleep (docs/rpg_plan.md section 1 "Jan", M4): in his lodging a button offers his bed; Jan
+ * Sleep (docs/rpg_plan.md section 1 "Jan", M4): in his lodging, from vespers to matins, a button offers his bed; Jan
  * walks to it and lies down (sim.restInBed), the screen fades to black, the clock runs on to the
  * next matins (sim.skipTo: the day advances, everyone is seated for the hour), the game saves,
  * and it fades in on Jan in his bed at matins with his waking thought.
@@ -21,6 +21,8 @@ import { L } from './lines';
  */
 /** Fade out / in (s). */
 const FADE_OUT = 1.0, FADE_IN = 1.6;
+/** His bed is offered from vespers until matins (sleeping at prime would skip a whole day). */
+export const SLEEP_FROM = 18;
 /** Give up getting into bed after this long (s). */
 const TO_BED_S = 25;
 
@@ -78,10 +80,13 @@ export class Sleep {
 
   get busy(): boolean { return this.phase !== 'idle'; }
 
+  /** The hour for bed: vespers to matins. */
+  get bedtime(): boolean { const h = this.sim.simTimeHours; return h >= SLEEP_FROM || h < MATINS; }
+
   /** The button (or the debug hook): to bed, then the night. */
   request(): boolean {
     if (this.phase !== 'idle') return false;
-    if (!this.atHome || !this.free()) { this.onToast?.('ui.sleep.busy'); return false; }
+    if (!this.atHome || !this.free() || !this.bedtime) { this.onToast?.('ui.sleep.busy'); return false; }
     if (!this.player.restInBed()) { this.onToast?.('ui.sleep.busy'); return false; }
     this.phase = 'tobed';
     this.t = 0;
@@ -94,7 +99,7 @@ export class Sleep {
   }
 
   update(dt: number): void {
-    this.button.style.display = this.phase === 'idle' && this.atHome && this.free() ? '' : 'none';
+    this.button.style.display = this.phase === 'idle' && this.bedtime && this.atHome && this.free() ? '' : 'none';
     if (this.phase === 'idle') return;
     this.t += dt;
     if (this.phase === 'tobed') {

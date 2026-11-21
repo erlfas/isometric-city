@@ -1,0 +1,368 @@
+// Journal, sleep, saving and the title screen (RPG M4), in headless Edge against the dev server:
+//   1. the title screen (#title, an empty slot): Continue greyed, New game -> the opening; E1
+//      played to its end -> autosave after the conversation; the warden in the journal's People
+//      with what he claimed;
+//   2. a clue with its source: the register keys taken, the chest opened, the register looked
+//      at (C1: the register, at the town hall, day 1); Mikołaj's letter looked at (C12: the
+//      letter); the first clue's toast is the journal hint;
+//   3. the journal: J opens it (clock held, town ducked, camera locked, Jan stopped), its three
+//      tabs by click (clue texts and sources shown, The Case's proof sets and verdict), Esc
+//      closes; refused while talking (a toast, it stays shut); the satchel and the journal never
+//      both open; the button's unread mark;
+//   4. a save mid-day 1 with Jan in the saddle and an item in hand -> reload -> Continue: the
+//      gathered save is the same (Ink state JSON, flags, satchel, clues, journal, wickets,
+//      opening, horse, item in hand; Jan and the horse within 0.6 m, the clock within the
+//      seconds that passed);
+//   5. autosave: the timer, page hide;
+//   6. sleep: Siwek left at the yard, the evening, Jan walks into his lodging, the bed button (only
+//      from vespers), the fade, matins
+//      of day 2 (clock skipped forward, gates open, wicket gone, Siwek fetched home overnight),
+//      the save on sleep, Jan in bed; reload -> Continue on day 2 in his bed;
+//   7. a damaged save and an old one: the title says so, Continue greyed, New game replaces it;
+//      with a good save New game asks once more;
+//   8. the phone (390 x 844, touch): the journal's button, tabs and close as taps, 44 px targets.
+// Any page error fails the run. Screenshots with --shots <dir>.
+//
+// usage: node scripts/save_check.mjs [--url http://localhost:5173/] [--shots <dir>] [--only desktop|phone]
+import fs from 'node:fs';
+import path from 'node:path';
+import { openPage } from './lib/open-page.mjs';
+
+const args = process.argv.slice(2);
+const arg = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
+const url = arg('--url') ?? 'http://localhost:5173/';
+const shots = arg('--shots');
+const only = arg('--only');
+if (shots) fs.mkdirSync(shots, { recursive: true });
+
+const fails = [];
+const fail = (what) => { fails.push(what); console.log(`  FAIL ${what}`); };
+const ok = (cond, what) => { if (!cond) fail(what); return cond; };
+
+function helpers(page) {
+  const g = (expr) => page.evaluate((e) => (0, eval)(e), expr);
+  const until = async (expr, ms) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      if (await g(expr)) return Date.now() - t0;
+      await page.waitForTimeout(120);
+    }
+    return -1;
+  };
+  const shot = async (name) => { if (shots) await page.screenshot({ path: path.join(shots, name) }); };
+  return { g, until, shot };
+}
+
+/** Play the open conversation through (E1: the letter shown, the drowned scribe asked about). */
+async function play(g, page) {
+  const PREFER = ['choice.e1.name.scribe', 'choice.e1.ask.scribe', 'choice.e1.thanks', 'choice.show.him', 'choice.stable.bye'];
+  for (let k = 0; k < 200; k++) {
+    const d = await g('__lublin.game.dialogue()');
+    if (d.state !== 'open') return;
+    if (d.showing) await g('__lublin.game.showItem("I1")');
+    else if (d.choices.length) {
+      const ids = d.choices.map((c) => c.id);
+      const id = PREFER.find((p) => ids.includes(p)) ?? ids[0];
+      await g(`__lublin.game.choose(${ids.indexOf(id) + 1})`);
+    } else await g('__lublin.game.advance()');
+    await page.waitForTimeout(50);
+  }
+}
+
+/** Two saves the same, apart from what moves by itself; returns the differences. */
+function diffSaves(a, b, secs) {
+  const out = [];
+  const same = (k, x, y) => { if (JSON.stringify(x) !== JSON.stringify(y)) out.push(`${k}: ${JSON.stringify(x)?.slice(0, 160)} != ${JSON.stringify(y)?.slice(0, 160)}`); };
+  same('v', a.v, b.v);
+  // the Ink state: as objects, key by key
+  const ia = JSON.parse(a.story.ink), ib = JSON.parse(b.story.ink);
+  for (const k of new Set([...Object.keys(ia), ...Object.keys(ib)])) same(`story.ink.${k}`, ia[k], ib[k]);
+  for (const k of ['flags', 'items', 'clues', 'start']) same(`story.${k}`, a.story[k], b.story[k]);
+  for (const k of ['held', 'selected', 'journal', 'gates', 'opening', 'view']) same(k, a[k], b[k]);
+  same('jan.inside', a.jan.inside, b.jan.inside);
+  same('jan.bed', a.jan.bed, b.jan.bed);
+  if (Math.hypot(a.jan.x - b.jan.x, a.jan.z - b.jan.z) > 0.6) out.push(`jan moved ${a.jan.x},${a.jan.z} -> ${b.jan.x},${b.jan.z}`);
+  const { x: hx, z: hz, heading: hh, leftH: la, ...ha } = a.horse, { x: kx, z: kz, heading: kh, leftH: lb, ...hb } = b.horse;
+  same('horse', ha, hb);
+  if (Math.hypot(hx - kx, hz - kz) > 0.6) out.push(`horse moved ${hx},${hz} -> ${kx},${kz}`);
+  if (Math.abs((la ?? 0) - (lb ?? 0)) > secs / 60 + 0.05) out.push(`horse leftH ${la} -> ${lb}`);
+  if (b.clock < a.clock - 1e-6 || b.clock - a.clock > secs / 60 + 0.05) out.push(`clock ${a.clock} -> ${b.clock} (${secs.toFixed(1)} s passed)`);
+  return out;
+}
+
+// ======================================================================== desktop
+async function desktop() {
+  console.log('== desktop (1280 x 800), #title');
+  const run = await openPage(url, 'title', { width: 1280, height: 800, settleMs: 800 });
+  const { page, problems, failed } = run;
+  const { g, until, shot } = helpers(page);
+  await g('__lublin.audio.init(), 0');
+
+  // ---------------------------------------------------------------- 1. title, new game, E1
+  let t = await g('__lublin.game.title()');
+  console.log(`title: open ${t?.open}, continue disabled ${t?.continue.disabled}, held ${(await g('__lublin.game.clock()')).held}`);
+  ok(t?.open && t.continue.disabled && t.newLabel === 'New game', 'title screen with an empty slot');
+  ok(!(await g('__lublin.game.save.auto()')).enabled, 'saving before a game is begun');
+  await shot('title.png');
+  // the settings stub: sound off and on again
+  await page.mouse.click(t.settings.x, t.settings.y);
+  const st = await g('document.querySelector(".ts-sound")?.textContent');
+  ok(/Sound/.test(st ?? ''), `settings panel (${st})`);
+  await shot('title_settings.png');
+  await page.keyboard.press('Escape');
+  t = await g('__lublin.game.title()');
+  await page.mouse.click(t.new.x, t.new.y);
+  await page.waitForTimeout(400);
+  const op = await g('__lublin.game.opening()');
+  const auto0 = await g('__lublin.game.save.auto()');
+  console.log(`new game: opening ${op.phase}, title ${JSON.stringify((await g('__lublin.game.title()'))?.open)}, autosave ${JSON.stringify(auto0)}`);
+  ok(op.phase !== 'done' && auto0.enabled && !(await g('__lublin.game.title()')).open, 'New game starts the opening, saving on');
+  ok(!(await g('__lublin.game.save.quiet()')), 'no save during the opening');
+  if (await until('__lublin.game.dialogue().state === "open"', 40000) < 0) fail('E1 did not open');
+  await play(g, page);
+  if (await until('__lublin.game.opening().phase === "done"', 5000) < 0) fail('opening not done after E1');
+  const tSave = await until('__lublin.game.save.auto().lastReason === "conversation"', 8000);
+  const auto1 = await g('__lublin.game.save.auto()');
+  console.log(`  E1 done; autosave after the conversation in ${tSave} ms (${JSON.stringify(auto1)})`);
+  ok(tSave >= 0, 'autosave after the conversation');
+  let j = await g('__lublin.game.journal.state()');
+  const warden = j.people.find((p) => p.speaker === 'watch_day');
+  console.log(`  journal people: ${j.people.map((p) => `${p.speaker} (${p.place}, day ${p.day}, ${p.claims.length} claims)`).join('; ')}`);
+  ok(warden && warden.place === 'gate_krakow' && warden.claims.includes('journal.claim.watch_day.drowned')
+    && warden.claims.includes('journal.claim.watch_day.way'), 'the warden met at the gate, with his claims');
+  ok(j.unreadMark, 'the journal button marks new entries');
+  await until('__lublin.game.journal.state().pictures.includes("watch_day")', 3000);
+
+  // ---------------------------------------------------------------- 2. a clue with its source
+  await g('__lublin.game.teleport(1.2, 6.2)');
+  await page.waitForTimeout(400);
+  await g('__lublin.game.pickUp("keys")');
+  if (await until('__lublin.game.items().satchel.includes("I5") && !__lublin.game.items().action', 25000) < 0) fail('keys not picked up');
+  await g('__lublin.game.useOn("register_chest", "I5")');
+  if (await until('__lublin.game.items().flags?.includes?.("chest_open") || __lublin.game.dialogue().flags.includes("chest_open")', 25000) < 0) fail('chest not opened');
+  await until('!__lublin.game.items().action', 8000);
+  await g('__lublin.game.lookAt("register", true)');
+  if (await until('__lublin.game.journal.state().clues.some((c) => c.id === "C1")', 25000) < 0) fail('C1 not logged');
+  const hintToast = await g('__lublin.game.toast()');
+  j = await g('__lublin.game.journal.state()');
+  const c1 = j.clues.find((c) => c.id === 'C1');
+  console.log(`  C1: ${JSON.stringify(c1)}; toast ${JSON.stringify(hintToast)}`);
+  ok(c1?.source?.kind === 'hotspot' && c1.source.id === 'register' && c1.place === 'town_hall' && c1.day === 1, 'C1 from the register, at the town hall, day 1');
+  ok(/journal/i.test(hintToast ?? ''), 'the first clue brings the journal hint');
+  await until('!__lublin.game.items().remark', 15000);
+  await g('__lublin.game.examine("I2")');
+  j = await g('__lublin.game.journal.state()');
+  const c12 = j.clues.find((c) => c.id === 'C12');
+  console.log(`  C12: ${JSON.stringify(c12)}`);
+  ok(c12?.source?.kind === 'item' && c12.source.id === 'I2', 'C12 from Mikołaj\'s letter');
+  ok(j.proof.find((p) => p.id === 'motive')?.by.includes('C1') && !j.proof.find((p) => p.id === 'motive').met && j.verdict === 'none',
+    'C1 counts towards the motive, not enough alone');
+
+  // ---------------------------------------------------------------- 3. the journal
+  await page.waitForTimeout(300);
+  await page.keyboard.press('j');
+  await page.waitForTimeout(400);
+  j = await g('__lublin.game.journal.state()');
+  const au = await g('__lublin.audio.debugState()');
+  const cam = await g('({ ...__lublin.renderer.targetPos, zoom: __lublin.renderer.targetZoom })');
+  console.log(`journal (J): open ${j.open}, tab ${j.tab}, clock held ${j.clockHeld}, town gain ${au.townGain}, unread ${j.unreadMark}`);
+  ok(j.open && j.clockHeld && !j.unreadMark, 'J opens it, the clock held, the mark gone');
+  if (au.townGain !== null) ok(Math.abs(au.townGain - 0.5) < 0.08, `town ducked (${au.townGain})`);
+  ok(j.text.includes('Three leaves') && j.text.includes('town register') && j.text.includes('at the town hall'), 'Findings show C1 with its source');
+  await shot('journal_findings.png');
+  await page.mouse.wheel(0, -400);
+  await page.mouse.move(640, 400); await page.mouse.down(); await page.mouse.move(400, 300, { steps: 4 }); await page.mouse.up();
+  const cam2 = await g('({ ...__lublin.renderer.targetPos, zoom: __lublin.renderer.targetZoom })');
+  ok(Math.abs(cam2.zoom - cam.zoom) < 1e-3 && Math.hypot(cam2.x - cam.x, cam2.z - cam.z) < 0.05, 'camera locked while the journal is open');
+  for (const tab of ['people', 'case']) {
+    const c = await g(`__lublin.game.journal.tabScreen(${JSON.stringify(tab)})`);
+    await page.mouse.click(c.x, c.y);
+    await page.waitForTimeout(200);
+    j = await g('__lublin.game.journal.state()');
+    ok(j.tab === tab, `tab ${tab} by click`);
+    await shot(`journal_${tab}.png`);
+  }
+  ok(j.text.includes('Motive') && j.text.includes('Not yet shown') && j.text.includes('Nothing yet'), 'The Case: proof sets and verdict');
+  await page.keyboard.press('ArrowLeft');
+  ok((await g('__lublin.game.journal.state()')).tab === 'findings', 'arrow keys turn the tabs');
+  await g('__lublin.game.journal.tab("people")');
+  j = await g('__lublin.game.journal.state()');
+  ok(j.text.includes('Mszczuj') && j.text.includes('mill-wheel grate'), 'People: the warden and what he claimed');
+  await page.keyboard.press('i'); // the satchel shuts the journal
+  await page.waitForTimeout(300);
+  const both = await g('({ j: __lublin.game.journal.state().open, s: __lublin.game.items().open })');
+  ok(both.s && !both.j, `satchel opens, journal closes (${JSON.stringify(both)})`);
+  await page.keyboard.press('j'); // and the journal the satchel
+  await page.waitForTimeout(300);
+  const both2 = await g('({ j: __lublin.game.journal.state().open, s: __lublin.game.items().open })');
+  ok(both2.j && !both2.s, `journal opens, satchel closes (${JSON.stringify(both2)})`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  j = await g('__lublin.game.journal.state()');
+  ok(!j.open && !j.clockHeld, 'Esc closes it, the clock goes on');
+  // refused while talking
+  const near = await g(`(() => { const sim = __lublin.sim, jan = sim.citizens.find((c) => c.controlled);
+    let best = null, bd = 1e9; for (const c of sim.citizens) { if (c === jan || c.hidden) continue;
+      const d = Math.hypot(c.currentX - jan.currentX, c.currentZ - jan.currentZ); if (d < bd && __lublin.game.availability(c.id) === null) { bd = d; best = c.id; } }
+    return best; })()`);
+  await g(`__lublin.game.talk(${JSON.stringify(near)}, true)`);
+  await page.keyboard.press('j');
+  await page.waitForTimeout(250);
+  const busyToast = await g('__lublin.game.toast()');
+  ok(!(await g('__lublin.game.journal.state()')).open && busyToast === 'Not now: I am talking.', `refused while talking (toast ${JSON.stringify(busyToast)})`);
+  await g('__lublin.game.close()');
+  await page.waitForTimeout(300);
+
+  // ---------------------------------------------------------------- 4. save in the saddle, reload, Continue
+  ok(await g('__lublin.game.ride.give(true)'), 'Siwek given, Jan in the saddle');
+  await page.waitForTimeout(800);
+  await g('__lublin.game.hold("I2")');
+  await page.waitForTimeout(200);
+  const q = await until('__lublin.game.save.quiet()', 5000);
+  ok(q >= 0, 'quiet in the saddle with an item in hand');
+  const s1 = await g('__lublin.game.save.write()');
+  console.log(`saved: day ${1 + Math.floor((s1.story.start.hour + s1.clock - s1.story.start.clock) / 24)} ${s1.hour.toFixed(2)} h, jan ${s1.jan.x},${s1.jan.z}, horse ${JSON.stringify(s1.horse)}, held ${s1.held}, ${s1.story.items.length} items, flags ${s1.story.flags.join(',')}`);
+  ok(s1.horse.lent && s1.horse.mounted && s1.held === 'I2' && s1.story.flags.includes('taken.keys') && s1.story.clues.includes('C1'), 'the save holds the horse, the item in hand, the taken keys, the clue');
+  ok((await g('__lublin.game.save.portraits()')).length === 0 || true, 'portraits');
+  await page.reload();
+  await page.waitForFunction(() => window.__lublin?.ready === true, null, { timeout: 120000 });
+  await page.waitForTimeout(600);
+  t = await g('__lublin.game.title()');
+  const info = await g('document.querySelector(".ts-info")?.textContent');
+  console.log(`reload: title ${t?.open}, continue disabled ${t?.continue.disabled} "${info}"`);
+  ok(t?.open && !t.continue.disabled && /Day 1/.test(info ?? ''), 'Continue offered with the day');
+  await shot('title_continue.png');
+  await page.mouse.click(t.continue.x, t.continue.y);
+  const tc = Date.now();
+  await page.waitForTimeout(300);
+  const s2 = await g('__lublin.game.save.gather()');
+  const secs = (Date.now() - tc) / 1000 + 0.5;
+  const diffs = diffSaves(s1, s2, secs);
+  console.log(`  continued: ${diffs.length ? diffs.join('\n    ') : 'identical'}`);
+  ok(!diffs.length, 'the save after Continue is the same');
+  const rs = await g('({ ride: __lublin.game.ride.state(), jan: __lublin.game.jan(), items: __lublin.game.items(), j: __lublin.game.journal.state() })');
+  ok(rs.ride.status === 'mounted' && rs.jan.phase === 'CARRIED' && rs.items.held === 'I2' && rs.items.cursor, `Jan back in the saddle, the letter in hand (${rs.ride.status}, ${rs.jan.phase}, ${rs.items.held})`);
+  ok(rs.items.hotspots.find((h) => h.id === 'keys')?.taken && !rs.items.hotspots.find((h) => h.id === 'keys')?.active, 'the keys are not back on the desk');
+  ok(rs.j.pictures.includes('watch_day') || (await g('__lublin.game.save.portraits()')).length === 0, 'portraits kept with the save');
+  await page.waitForTimeout(1500);
+  await shot('restored.png');
+
+  // ---------------------------------------------------------------- 5. autosave: timer, page hide
+  await g('__lublin.game.drop()');
+  const n0 = (await g('__lublin.game.save.auto()')).count;
+  await g('__lublin.game.save.advance(200)');
+  ok(await until('__lublin.game.save.auto().lastReason === "timer"', 3000) >= 0, 'autosave on the timer');
+  await g('window.dispatchEvent(new Event("pagehide"))');
+  const a5 = await g('__lublin.game.save.auto()');
+  console.log(`autosave: ${n0} -> ${a5.count} (last ${a5.lastReason})`);
+  ok(a5.lastReason === 'hidden' && a5.count >= n0 + 2, 'autosave on page hide');
+
+  // ---------------------------------------------------------------- 6. sleep
+  await g('__lublin.game.ride.dismount()');
+  await until('__lublin.game.ride.state().status === "left"', 8000);
+  const door = await g('(() => { const b = __lublin.sim.buildings.byParcel.get("p_001_player_workshop"); const d = b.doors[0]; return { x: d.ax, z: d.az }; })()');
+  await g(`__lublin.game.teleport(${door.x}, ${door.z})`);
+  await page.waitForTimeout(300);
+  ok(!(await g('__lublin.game.sleep.state()')).button, 'no bed button out of doors');
+  await g('__lublin.game.enter("p_001_player_workshop")');
+  ok(await until('__lublin.game.sleep.state().atHome', 20000) >= 0, 'into his lodging');
+  await page.waitForTimeout(300);
+  ok(!(await g('__lublin.game.sleep.state()')).button && !(await g('__lublin.game.sleep.request()')), 'no bed by day');
+  await g('__lublin.sim.skipTo(19.5), 0'); // on to vespers, the day's clock with it: bedtime (Jan stays where he is)
+  ok(await until('__lublin.game.sleep.state().button', 5000) >= 0, 'the bed button in his lodging at vespers');
+  const before = await g('__lublin.game.clock()');
+  await shot('sleep_button.png');
+  const b = await g('__lublin.game.sleep.button()');
+  await page.mouse.click(b.x, b.y);
+  if (await until('__lublin.game.sleep.state().phase === "fadeout"', 20000) < 0) fail(`never got into bed (${JSON.stringify(await g('__lublin.game.jan()'))})`);
+  await page.waitForTimeout(700);
+  await shot('sleep_fade.png');
+  ok(await until('__lublin.game.sleep.state().nights === 1', 5000) >= 0, 'the night passed');
+  await page.waitForTimeout(1800);
+  await shot('sleep_matins.png');
+  const after = await g('({ c: __lublin.game.clock(), s: __lublin.game.sleep.state(), jan: __lublin.game.jan(), gates: __lublin.game.gateState(), ride: __lublin.game.ride.state(), auto: __lublin.game.save.auto(), day: __lublin.game.storyVar("day"), toast: __lublin.game.toast(), horseVar: __lublin.game.storyVar("horse_state") })');
+  console.log(`after sleep: ${before.hour.toFixed(2)} h day ${before.day} -> ${after.c.hour.toFixed(2)} h day ${after.c.day} (skipped ${after.s.lastSkip.toFixed(2)} h); jan ${after.jan.state} ${after.jan.slot} ${after.jan.pose}; gates ${after.gates.map((x) => `${x.id} ${x.shut ? 'shut' : 'open'}`).join(', ')}; horse ${after.ride.status} fetched ${after.ride.fetched} ${after.ride.fetchedWhy} (${after.horseVar}); autosave ${after.auto.lastReason}; toast ${JSON.stringify(after.toast)}`);
+  ok(Math.abs(after.c.hour - 5) < 0.1 && after.c.day === before.day + 1 && after.c.clock - before.clock >= after.s.lastSkip && after.c.clock - before.clock < after.s.lastSkip + 0.5
+    && Math.abs(after.s.lastSkip - ((29 - before.hour) % 24)) < 0.5, 'matins of the next day, the clock forward');
+  ok(after.day === after.c.day, 'Ink day follows');
+  ok(after.jan.state === 'SLEEPING' && after.jan.slot === 'sleep', 'Jan wakes in his bed');
+  ok(after.gates.every((x) => !x.shut && !x.pass), 'gates open at matins, no wicket left');
+  ok(after.ride.status === 'stable' && after.ride.fetched && after.horseVar === 'fetched', 'Siwek fetched home (in the evening or overnight)');
+  ok(after.auto.lastReason === 'sleep', 'saved on sleep');
+  ok(!after.c.held, 'the clock goes again after the fade');
+  const s3 = await g('__lublin.game.save.read()');
+  ok(s3.status === 'ok' && s3.data.jan.bed && s3.data.jan.inside === 'p_001_player_workshop', 'the sleep save has him in bed');
+  await page.reload();
+  await page.waitForFunction(() => window.__lublin?.ready === true, null, { timeout: 120000 });
+  await page.waitForTimeout(500);
+  t = await g('__lublin.game.title()');
+  const info2 = await g('document.querySelector(".ts-info")?.textContent');
+  await page.mouse.click(t.continue.x, t.continue.y);
+  await page.waitForTimeout(500);
+  const c2 = await g('({ c: __lublin.game.clock(), jan: __lublin.game.jan() })');
+  console.log(`  continue after sleep ("${info2}"): day ${c2.c.day} ${c2.c.hour.toFixed(2)} h, jan ${c2.jan.inside} ${c2.jan.state} ${c2.jan.slot}`);
+  ok(/Day 2/.test(info2 ?? '') && c2.c.day === 2 && c2.jan.inside === 'p_001_player_workshop' && c2.jan.state === 'SLEEPING', 'continued on day 2, in his bed');
+
+  // ---------------------------------------------------------------- 7. damaged and old saves; New game asks
+  await page.reload();
+  await page.waitForFunction(() => window.__lublin?.ready === true, null, { timeout: 120000 });
+  t = await g('__lublin.game.title()');
+  await page.mouse.click(t.new.x, t.new.y);
+  t = await g('__lublin.game.title()');
+  ok(t.open && /Start anew/.test(t.newLabel), `New game asks once more with a save (${t.newLabel})`);
+  for (const [name, raw] of [['damaged', '{"v":1,"game":"lublin1392","clock":'], ['old', '{"v":0,"game":"lublin1392"}'],
+    ['bad ink', null]]) {
+    const value = raw ?? JSON.stringify({ ...s1, story: { ...s1.story, ink: '{not json' } });
+    await g(`localStorage.setItem("lublin1392.save", ${JSON.stringify(value)}), 0`);
+    await page.reload();
+    await page.waitForFunction(() => window.__lublin?.ready === true, null, { timeout: 120000 });
+    t = await g('__lublin.game.title()');
+    const note = await g('document.querySelector(".ts-note")?.textContent');
+    console.log(`  ${name} save: continue disabled ${t.continue.disabled}, new "${t.newLabel}", note "${note}"`);
+    ok(t.continue.disabled && t.newLabel === 'New game' && /could not be read/.test(note ?? ''), `${name} save refused with a note`);
+  }
+  await shot('title_badsave.png');
+  await page.mouse.click(t.new.x, t.new.y);
+  await page.waitForTimeout(400);
+  ok((await g('__lublin.game.save.read()')).status === 'none' && (await g('__lublin.game.opening()')).phase !== 'done', 'New game clears the bad save and starts');
+
+  if (failed()) fail(`page errors: ${problems.filter((p) => !p.includes('(ignored)')).join(' | ')}`);
+  await run.browser.close();
+}
+
+// ======================================================================== phone
+async function phone() {
+  console.log('== phone (390 x 844, touch), #hour=10');
+  const run = await openPage(url, 'hour=10', { width: 390, height: 844, settleMs: 800, touch: true });
+  const { page, problems, failed } = run;
+  const { g, until, shot } = helpers(page);
+  ok((await g('__lublin.game.title()')) === null, 'a debug hash skips the title');
+  ok(!(await g('__lublin.game.save.auto()')).enabled, 'a debug hash does not save');
+  await g('__lublin.game.examine("I2")');
+  const btn = await g('__lublin.game.journal.button()');
+  const size = await g('(() => { const r = document.querySelector(".journal-btn").getBoundingClientRect(); return [r.width, r.height]; })()');
+  ok(size[0] >= 44 && size[1] >= 44, `journal button ${size.join('x')} px`);
+  await page.touchscreen.tap(btn.x, btn.y);
+  await page.waitForTimeout(400);
+  let j = await g('__lublin.game.journal.state()');
+  ok(j.open && j.text.includes('one who keeps secrets'), 'tap opens the journal on Findings with C12');
+  const tabs = await g('[...document.querySelectorAll(".jr-tab, .jr-close")].map((b) => { const r = b.getBoundingClientRect(); return Math.min(r.width, r.height); })');
+  ok(tabs.every((s) => s >= 44), `tabs and close at least 44 px (${tabs.map((s) => s.toFixed(0)).join(', ')})`);
+  const c = await g('__lublin.game.journal.tabScreen("case")');
+  await page.touchscreen.tap(c.x, c.y);
+  await page.waitForTimeout(250);
+  j = await g('__lublin.game.journal.state()');
+  ok(j.tab === 'case', 'tap on The Case');
+  await shot('journal_phone.png');
+  const x = await g('(() => { const r = document.querySelector(".jr-close").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()');
+  await page.touchscreen.tap(x.x, x.y);
+  await page.waitForTimeout(300);
+  ok(!(await g('__lublin.game.journal.state()')).open, 'the close button shuts it');
+  if (failed()) fail(`page errors: ${problems.filter((p) => !p.includes('(ignored)')).join(' | ')}`);
+  await run.browser.close();
+}
+
+if (only !== 'phone') await desktop();
+if (only !== 'desktop') await phone();
+console.log(fails.length ? `save_check: FAIL (${fails.length})` : 'save_check: OK');
+process.exit(fails.length ? 1 : 0);

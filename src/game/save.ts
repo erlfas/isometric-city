@@ -207,7 +207,8 @@ export class AutoSave {
     window.addEventListener('pagehide', () => this.now('hidden'));
   }
 
-  request(reason: string): void { if (this.enabled) this.pending ??= reason; }
+  /** Save at the next quiet moment (the latest reason is kept: checks read it). */
+  request(reason: string): void { if (this.enabled) this.pending = reason; }
 
   /** Save now if it is quiet (or `force`d by a caller that knows it is). */
   now(reason: string, force = false): boolean {
