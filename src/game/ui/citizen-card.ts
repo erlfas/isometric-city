@@ -83,8 +83,8 @@ export class CitizenCard {
   }
 }
 
-/** The trade as the plan names it, capitalised (or the generic one). */
+/** The trade as the plan names it (or the story's cast shows it), capitalised (or the generic one). */
 export function tradeLabel(c: Citizen): string {
-  const t = c.trade || L('ui.trade.default');
+  const t = c.tradeShown || c.trade || L('ui.trade.default');
   return t.charAt(0).toUpperCase() + t.slice(1);
 }

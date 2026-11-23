@@ -127,7 +127,7 @@ export class UIController {
         <div class="header-info">
           <h3>${c.name}</h3>
           <div class="sub-badge badge-${c.wealthClass}">${c.wealthClass.toUpperCase()} • ${c.guildRank.replace('_', ' ').toUpperCase()}</div>
-          <div class="trade-title">⚒️ ${c.trade}</div>
+          <div class="trade-title">⚒️ ${c.tradeShown ?? c.trade}</div>
         </div>
       </div>
 

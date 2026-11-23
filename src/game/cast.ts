@@ -48,26 +48,39 @@ export class Cast {
     return missing;
   }
 
+  /** The citizen named by id if it still fits the spec (a regenerated plan may give the id to
+   *  someone else), else the first free one that does (warned). */
   private pick(sp: Speaker, taken: Set<string>): Citizen | null {
     const spec = sp.cast!;
     const free = (c: Citizen) => !c.controlled && !taken.has(c.id) && !this.story.cast.has(c.id);
+    const fits = (c: Citizen) => (!spec.trade || c.trade === spec.trade) && (!spec.work || c.workParcelId === spec.work)
+      && (!spec.home || c.homeParcelId === spec.home) && (!spec.sex || c.gender === (spec.sex === 'f' ? 'female' : 'male'))
+      && (!spec.watch || c.guildRank === 'guardsman');
     const byId = spec.citizen ? this.sim.citizens.find((c) => c.id === spec.citizen) : undefined;
-    if (byId && free(byId)) return byId;
-    return this.sim.citizens.find((c) => free(c) && (!spec.trade || c.trade === spec.trade)
-      && (!spec.work || c.workParcelId === spec.work) && (spec.trade || spec.work)) ?? null;
+    if (byId && free(byId) && fits(byId)) return byId;
+    if (!spec.trade && !spec.work && !spec.home) return null;
+    const c = this.sim.citizens.find((q) => free(q) && fits(q)) ?? null;
+    if (c) console.warn(`[cast] ${sp.id}: ${spec.citizen ?? '(no id)'} does not fit any more; ${c.id} plays them`);
+    return c;
   }
 
   private dress(c: Citizen, sp: Speaker): void {
     const spec = sp.cast!;
     c.name = sp.name;
-    c.trade = spec.shown ?? sp.trade;
+    // shown on the card only: `trade` is the plan's, the key the engine reads
+    c.tradeShown = spec.shown ?? sp.trade;
     c.look = { kit: spec.look.kit, choices: { ...spec.look.choices }, colors: { ...spec.look.colors } };
     if (spec.workAt) {
       c.workParcelId = spec.workAt;
       if (spec.task) for (const s of c.schedule) if (s.state === 'WORKING') { s.task = spec.task; s.location = spec.workAt; }
     }
     const i = this.sim.indexOf(c.id);
-    if (spec.watch && i >= 0) this.sim.life.setWatch(i, spec.watch.role, spec.watch.gate);
+    if (i >= 0) this.sim.reserved.add(i);
+    if (spec.watch && i >= 0 && !this.sim.life.setWatch(i, spec.watch.role, spec.watch.gate)) {
+      const msg = `[cast] ${sp.id}: ${c.id} is no guard, so has no watch to keep`;
+      if (import.meta.env.DEV) throw new Error(msg);
+      console.error(msg);
+    }
   }
 
   /** The cast as a save keeps it (citizen id -> speaker id). */

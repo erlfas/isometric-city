@@ -70,6 +70,9 @@ export interface Citizen {
   name: string;
   gender: 'male' | 'female';
   trade: string;
+  /** The trade shown on the card and in the inspector, if not `trade` (the story's cast, RPG
+   *  M5: "Wójt of Lublin"); `trade` stays the plan's, the key the engine reads. */
+  tradeShown?: string;
   guildRank: string;
   wealthClass: WealthClass;
   homeParcelId: string;

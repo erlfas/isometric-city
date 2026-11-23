@@ -27,12 +27,14 @@ export interface Speaker {
   cast?: CastSpec;
 }
 
-/** speakers.json `cast`: the plan citizen (by id; else the first matching `trade` / `work`),
- *  what the story changes about them, and their fixed look (citizen-crowd.ts look). */
+/** speakers.json `cast`: the plan citizen (by id, if it still fits `trade` / `work` / `home` /
+ *  `sex` and, with `watch`, is a guardsman; else the first free citizen that does), what the
+ *  story changes about them, and their fixed look (citizen-crowd.ts look). */
 export interface CastSpec {
   citizen?: string;
-  /** Fallback when the id is not in the plan: the first citizen of this trade (and workplace). */
-  trade?: string; work?: string;
+  /** What the citizen must be (checked on the id, and the fallback search): this trade,
+   *  workplace, home, sex. At least one of trade / work / home, so there is a fallback. */
+  trade?: string; work?: string; home?: string; sex?: 'm' | 'f';
   /** The trade shown on the card (else speakers.json `trade`). */
   shown?: string;
   /** Where they work now (a parcel or landmark id), if not the plan's. */
