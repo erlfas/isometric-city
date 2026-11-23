@@ -157,8 +157,11 @@ export class Conversation {
     // the generic one by trade group).
     if (item) return { knot: 'show_to', args: [knot ? sp! : '', ambientGroup(c), item], story: !!knot };
     if (knot) return { knot, args: [], story: true };
-    return { knot: 'ambient', args: [ambientGroup(c), period(this.sim.simTimeHours)], story: false };
+    return { knot: 'ambient', args: [ambientGroup(c), this.eventPeriod?.(c) ?? period(this.sim.simTimeHours)], story: false };
   }
+
+  /** A story event's period for its member there (events.ts: `funeral`, `council`), else null. */
+  eventPeriod: ((c: Citizen) => string | null) | null = null;
 
   /** Null if Jan can talk to them now; else a line id saying why not (toast, the card's tooltip). */
   availability(c: Citizen): string | null {

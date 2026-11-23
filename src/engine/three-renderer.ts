@@ -1773,6 +1773,8 @@ totalEmissiveRadiance += vec3(${g.r.toFixed(3)}, ${g.g.toFixed(3)}, ${g.b.toFixe
   }
 
   public triggerSpeechBubble(citizenId: string, text: string, x: number, z: number): void {
+    // one bubble per speaker: a new line replaces the one still showing (no stacked bubbles)
+    for (let i = this.activeBubbles.length - 1; i >= 0; i--) if (this.activeBubbles[i].id === citizenId) this.activeBubbles.splice(i, 1);
     this.activeBubbles.push({
       id: citizenId,
       text,

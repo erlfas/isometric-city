@@ -1,9 +1,12 @@
 // The story's events (RPG M5, src/game/events.ts), in headless Edge against the dev server. Each
 // event is started from a debug hash (`story=flags&day=N&hour=h`) a little before its time and the
 // game is stepped (no frames: __lublin.game.story.step) through it:
-//   E2 the funeral (day 2, terce): the priest, the cast and the mourners set off and are at the
-//      bier by 9:00 (most of them); the bier is shown; a save at 9:20; at 9:45 the burial (by the
-//      wall: the bier goes, the wall grave shows); the save applied: the service again, everyone
+//   E2 the funeral (day 2, terce): from 5:00, Jan's morning thought, the passing bell at prime,
+//      everyone at the bier by 9:00; from 8:24: the priest, the cast and the mourners at the
+//      bier (most of them); the bier is shown; a save at 9:20; at 9:45 the procession
+//      (e2_procession; the bier still there), once most are at the grave the burial (by the
+//      wall: the bier goes, the wall grave shows; the priest "after" only at the end); a
+//      mourner talked to speaks of the funeral; the save applied: the service again, everyone
 //      seated at the bier, the bier back; on to the end: all let go (no overrides), they leave;
 //      the same with `burial_holy` (the churchyard grave); the priest talked to (his knot);
 //   E3 Kesselhut's visit (asked_leaves): he waits at Jan's lodging by vespers; a save while he
@@ -16,9 +19,13 @@
 //      go at compline; it repeats the next evening;
 //   E7 the council (day 3, nones): the wójt and the councillors before the town hall by 15:00;
 //      council_now; the wójt opens the session in Ink; a save mid-way, applied; let go at 16:30;
-//      again on day 4.
-// After each: the clock not held, no camera override, the town not ducked, nobody left
-// overridden, no conversation left open; few walkers stuck. Any page error fails the run.
+//      again on day 4; councillors all men; a councillor talked to speaks of the council;
+//   E3 during E7 (day 3, asked_leaves): Kesselhut leaves the council for Jan's lodging, the
+//      council's end does not let him go, he is at the door by vespers;
+//   W1 the wójt before the town hall by day (not hidden: he can be talked to).
+// After each: the clock not held, no camera override, the town not ducked, no override left
+// that no running event owns, no conversation left open; few walkers stuck. Any page error
+// fails the run.
 //
 // usage: node scripts/story_events_check.mjs [--url http://localhost:5173/] [--shots <dir>] [--only E2,E3,...]
 import fs from 'node:fs';
@@ -66,17 +73,17 @@ async function scene(hash, run) {
 async function clean(g) {
   const s = await g(`(() => { const L = __lublin, d = L.game.dialogue(), e = L.game.story.events();
     return { state: d.state, cam: d.cameraOverride, held: L.sim.clockHeld, dialogue: L.audio.debugState().dialogue,
-      overrides: e.overrides, running: e.running.map((r) => r.key), stuck: L.nav().stuckNow ?? 0 }; })()`);
+      leaked: e.leaked, running: e.running.map((r) => r.key), stuck: L.nav().stuckNow ?? 0 }; })()`);
   ok(s.state === 'idle', `conversation left ${s.state}`);
   ok(!s.cam, 'camera override left');
   ok(!s.held, 'clock left held');
   ok(!s.dialogue, 'town left ducked');
-  ok(s.running.length > 0 || s.overrides === 0, `overrides left with no event (${s.overrides})`);
+  ok(s.leaked === 0, `overrides left that no event owns (${s.leaked})`);
   ok(s.stuck <= 6, `walkers stuck: ${s.stuck}`);
 }
 
-/** The running instance of an event (by id; else the first). */
-const run = (r, id) => (id ? r.running.find((q) => q.id === id) : r.running.find((q) => !q.id.startsWith('V'))) ?? null;
+/** The running instance of an event (by id; else the first that is no vigil or the wójt's day). */
+const run = (r, id) => (id ? r.running.find((q) => q.id === id) : r.running.find((q) => !q.id.startsWith('V') && q.id !== 'W1')) ?? null;
 const there = (r) => (r ? r.members.filter((m) => m.there).length : 0);
 
 /** Play a story conversation through, picking a choice id when offered (else the first / bye). */
@@ -96,6 +103,22 @@ async function talkThrough(g, page, prefer) {
 // ---------------------------------------------------------------- E2
 if (!only || only.includes('E2')) {
   console.log('E2 the funeral');
+  // announced: the morning thought, the passing bell at prime; called early enough for all
+  await scene('day=2&hour=5.05', async ({ g, ev, step }) => {
+    await step(5, "s.log.some((l) => l.what === 'told')");
+    let s = await ev();
+    ok(s.log.some((l) => l.key === 'E2' && l.what === 'told'), 'day 2: Jan\'s morning thought (the funeral at terce)');
+    ok(s.done.includes('E2.told'), 'the thought kept (once)');
+    await step(400, 's.hour >= 7.1');
+    s = await ev();
+    ok(s.log.some((l) => l.key === 'E2' && l.what === 'prime'), 'the passing bell at prime');
+    await step(400, 's.hour >= 9.0');
+    s = await ev();
+    const r = run(s, 'E2'), n = r?.members.length ?? 0, at = there(r);
+    console.log(`  at the bier at ${s.hour.toFixed(2)}: ${at}/${n}`);
+    if (r && at < n) for (const m of r.members.filter((q) => !q.there)) console.log(`    not there: ${m.name} ${m.phase} ${m.x},${m.z} leave ${m.leave}`);
+    ok(r && at >= n - 1, `everyone at the bier by 9:00 (${at}/${n})`);
+  });
   await scene('cam=133,36,22,0&day=2&hour=8.4', async ({ g, ev, step, shot, page }) => {
     let s = await ev();
     ok(s.day === 2, `day ${s.day}`);
@@ -131,15 +154,37 @@ if (!only || only.includes('E2')) {
     const save = await g('__lublin.game.save.gather()');
     ok(save.events && Array.isArray(save.events.done), 'events in the save');
     ok(save.cast && Object.values(save.cast).includes('kesselhut'), 'the cast in the save');
-    await step(40, 's.hour >= 9.8');
+    await step(40, 's.hour >= 9.62');
     s = await ev();
-    ok(run(s)?.phase === 'grave', `the burial at 9:45 (${run(s)?.phase})`);
-    const flags = await g('__lublin.game.items().flags');
+    ok(run(s)?.phase === 'grave', `the procession at 9:36 (${run(s)?.phase})`);
+    let flags = await g('__lublin.game.items().flags');
+    ok(flags.includes('e2_procession') && !flags.includes('e2_buried'), 'the procession: not buried yet');
+    ok(!(await g('__lublin.game.hotspotPlacements("body")'))[0].hidden, 'the bier still there as they set off');
+    ok((await g('__lublin.game.hotspotPlacements("grave_wall")'))[0].hidden, 'no grave before they are there');
+    const tb = await step(60, "s.log.some((l) => l.key === 'E2' && l.what === 'buried')");
+    s = await ev();
+    console.log(`  buried at ${s.hour.toFixed(2)}: ${there(run(s))}/${run(s)?.members.length} at the grave`);
+    ok(tb >= 0 && there(run(s)) >= run(s).members.length * 0.6, `buried once most are at the grave (${there(run(s))})`);
+    flags = await g('__lublin.game.items().flags');
     ok(flags.includes('buried_wall') && flags.includes('e2_buried'), 'buried by the wall (no C3 shown)');
     ok((await g('__lublin.game.hotspotPlacements("body")'))[0].hidden, 'the bier gone at the burial');
     ok(!(await g('__lublin.game.hotspotPlacements("grave_wall")'))[0].hidden, 'the wall grave shown');
-    await step(12);
-    await shot('e2_grave_wall.png', '114,28,16');
+    // a mourner at the grave speaks of the funeral (not of his trade); the priest is still busy
+    const mourner = run(s).members.find((m) => m.role === 'crowd' && m.there);
+    if (ok(mourner, 'a mourner at the grave')) {
+      await g(`__lublin.game.teleport(${mourner.x + 1.2}, ${mourner.z})`);
+      await g(`__lublin.game.talk(${JSON.stringify(mourner.id)}, true)`);
+      d = await g('__lublin.game.dialogue()');
+      ok(/^ambient\.funeral\./.test(d.line ?? ''), `a mourner speaks of the funeral (${d.line})`);
+      await g('__lublin.game.close()');
+    }
+    await g('__lublin.game.talk("priest", true)');
+    d = await g('__lublin.game.dialogue()');
+    ok(d.line === 'priest.funeral.01', `the priest at the grave: still the funeral (${d.line})`);
+    await talkThrough(g, page, []);
+    await g('__lublin.game.close()');
+    await step(4);
+    await shot('e2_grave_wall.png', '171,-10,16');
     // the save from 9:20 applied: the service again, seated at the bier
     await g(`__lublin.game.save.apply(${JSON.stringify(save)})`);
     s = await ev();
@@ -148,18 +193,23 @@ if (!only || only.includes('E2')) {
     ok(!(await g('__lublin.game.hotspotPlacements("body")'))[0].hidden, 'after the load: the bier back');
     ok(!(await g('__lublin.game.items().flags')).includes('e2_buried'), 'after the load: not buried');
     const ids = run(s).members.map((m) => m.id);
-    await step(80, 's.hour >= 10.55');
+    await step(120, 's.hour >= 11.05');
     s = await ev();
-    ok(s.done.includes('E2') && !run(s), `E2 done at 10:30 (${s.done})`);
-    ok(s.overrides === 0, `all let go (${s.overrides} overrides)`);
+    ok(s.done.includes('E2') && !run(s), `E2 done at 11:00 (${s.done})`);
+    ok(s.leaked === 0, `all let go (${s.leaked} overrides left)`);
+    await g('__lublin.game.talk("priest", true)');
+    d = await g('__lublin.game.dialogue()');
+    ok(d.line === 'priest.after.01', `after the funeral: "He is buried" (${d.line})`);
+    await g('__lublin.game.close()');
     const pos0 = await g(`${JSON.stringify(ids)}.map((id) => __lublin.citizen(id)).map((c) => [c.currentX, c.currentZ])`);
     await step(20);
     const pos1 = await g(`${JSON.stringify(ids)}.map((id) => __lublin.citizen(id)).map((c) => [c.currentX, c.currentZ, c.state])`);
     const moved = pos1.filter((p, k) => Math.hypot(p[0] - pos0[k][0], p[1] - pos0[k][1]) > 2 || p[2] !== 'PRAYING').length;
     ok(moved >= ids.length * 0.7, `back to their day: ${moved}/${ids.length} moved on`);
   });
-  await scene('cam=121.5,33,18,0&story=burial_holy&day=2&hour=9.7', async ({ g, ev, step, shot }) => {
-    await step(10, 's.hour >= 9.8');
+  await scene('cam=149.5,-2,18,0&story=burial_holy&day=2&hour=9.5', async ({ g, ev, step, shot }) => {
+    await step(20, 's.hour >= 9.62');
+    await step(60, "s.log.some((l) => l.key === 'E2' && l.what === 'buried')");
     const s = await ev();
     ok(run(s)?.phase === 'grave', 'holy: the burial');
     const flags = await g('__lublin.game.items().flags');
@@ -227,7 +277,9 @@ if (!only || only.includes('E4')) {
     s = await ev();
     ok(t >= 0, `both at the friary gate by vespers (${s.hour.toFixed(2)}: ${run(s)?.members.map((m) => `${m.name} ${m.there}`)})`);
     await step(3);
-    ok((await g('__lublin.game.items().flags')).includes('e4_seen'), 'Jan near: e4_seen');
+    ok((await g('__lublin.game.items().flags')).includes('e4_seen'), 'Jan near, outdoors, both on screen: e4_seen');
+    const tp = (await g('__lublin.game.dialogue()')).talkPair ?? [];
+    ok(tp.length >= 3, `what stands in front of them ghosted (${tp.length} watched)`);
     await shot('e4_friary.png');
     const save = await g('__lublin.game.save.gather()');
     await g(`__lublin.game.save.apply(${JSON.stringify(save)})`);
@@ -235,7 +287,7 @@ if (!only || only.includes('E4')) {
     ok(run(s)?.id === 'E4' && run(s).members.every((m) => m.there), 'after the load: both at the gate');
     await step(100, 's.hour >= 19.55');
     s = await ev();
-    ok(s.done.includes('E4') && s.overrides === 0, `E4 done, let go (${s.done}, ${s.overrides})`);
+    ok(s.done.includes('E4') && s.leaked === 0, `E4 done, let go (${s.done}, ${s.leaked})`);
   });
 }
 
@@ -258,9 +310,9 @@ if (!only || only.includes('E5')) {
     await g(`__lublin.game.save.apply(${JSON.stringify(save)})`);
     s = await ev();
     ok(run(s)?.id === 'E5' && run(s).members[0].there, 'after the load: still at the tavern');
-    await step(200, 's.hour >= 21.05');
+    await step(200, 's.hour >= 20.3');
     s = await ev();
-    ok(s.done.includes('E5.d2') && s.overrides === 0, `E5 over at compline, let go (${s.done})`);
+    ok(s.done.includes('E5.d2') && s.leaked === 0, `E5 over at 20:15 (home before the gates shut), let go (${s.done})`);
   });
   await scene('day=3&story=bartosz_pressed&hour=17.2', async ({ ev }) => {
     const s = await ev();
@@ -282,6 +334,15 @@ if (!only || only.includes('E7')) {
     const n = run(s).members.length, at = there(run(s));
     ok(at >= n - 1, `the council in its places ${at}/${n}`);
     ok(await g('__lublin.game.storyVar("council_now")') === true, 'council_now');
+    const sexes = await g(`${JSON.stringify(run(s).members.map((m) => m.id))}.map((id) => __lublin.sim.citizens.find((c) => c.id === id).gender)`);
+    ok(sexes.every((x) => x === 'male'), `the council all men (${sexes})`);
+    const cl = run(s).members.find((m) => m.role === 'crowd' && m.there);
+    if (ok(cl, 'a councillor in his place')) {
+      await g(`__lublin.game.talk(${JSON.stringify(cl.id)}, true)`);
+      const dc = await g('__lublin.game.dialogue()');
+      ok(/^ambient\.council\./.test(dc.line ?? ''), `a councillor speaks of the council (${dc.line})`);
+      await g('__lublin.game.close()');
+    }
     await shot('e7_council.png');
     await g('__lublin.game.talk("wojt", true)');
     const d = await g('__lublin.game.dialogue()');
@@ -293,8 +354,32 @@ if (!only || only.includes('E7')) {
     ok(run(s)?.id === 'E7' && there(run(s)) >= n - 1, `after the load: the council seated (${there(run(s))}/${n})`);
     await step(90, 's.hour >= 16.55');
     s = await ev();
-    ok(s.done.includes('E7.d3') && s.overrides === 0, `E7 over at 16:30, let go (${s.done})`);
+    ok(s.done.includes('E7.d3') && s.leaked === 0, `E7 over at 16:30, let go (${s.done})`);
     ok(await g('__lublin.game.storyVar("council_now")') === false, 'council_now off');
+  });
+  // E3 while the council sits: Kesselhut leaves it for Jan's lodging; its end keeps his visit
+  await scene('cam=-229,-114,20,0&story=asked_leaves&day=3&hour=14.1', async ({ g, ev, step }) => {
+    await g('__lublin.game.teleport(-212, -110)');
+    const kOver = async () => (await g('__lublin.game.story.cast().find((c) => c.speaker === "kesselhut")')).override;
+    await step(120, 's.hour >= 15.6');
+    let s = await ev();
+    ok(run(s, 'E7')?.members.some((m) => m.name.includes('Kesselhut')), 'Kesselhut sits in council');
+    ok(run(s, 'E3'), 'E3 called the same afternoon');
+    await step(150, 's.hour >= 16.6');
+    s = await ev();
+    ok(s.done.includes('E7.d3'), 'the council over');
+    const e3 = run(s, 'E3');
+    ok(e3 && e3.members[0].sent && (await kOver()) === e3.members[0].loc, `the council's end kept his visit (${await kOver()})`);
+    const t = await step(200, "s.running.some((q) => q.id === 'E3' && q.members[0].there) && s.hour >= 18.02");
+    ok(t >= 0, 'Kesselhut at the lodging by vespers after the council');
+  });
+  // W1: the wójt outdoors before the town hall by day, talkable
+  await scene('day=1&hour=12', async ({ g, ev }) => {
+    const s = await ev();
+    const w = await g('__lublin.game.story.cast().find((c) => c.speaker === "wojt")');
+    ok(run(s, 'W1')?.members[0]?.there && !w.hidden, `the wójt before the town hall at noon (hidden ${w.hidden}, ${w.override})`);
+    const why = await g(`__lublin.game.availability(${JSON.stringify(w.id)})`);
+    ok(why === null, `the wójt can be talked to (${why})`);
   });
   await scene('day=4&hour=15.2', async ({ ev }) => {
     const s = await ev();

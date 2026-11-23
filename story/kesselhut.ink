@@ -1,7 +1,7 @@
 // Henryk Kesselhut, cloth merchant and councillor (speakers.json kesselhut). M5 stub.
-// E3 (`e3_now`, src/game/events.ts): the evening after Jan asked about the missing leaves he
-// calls on Jan at his lodging, friendly and fishing. Telling him of the friars sets
-// `kesselhut_knows_friars` (E4 that evening or the next: he goes to Brother Wincenty). The visit
+// E3 (`e3_now`, from vespers, src/game/events.ts): the evening after Jan asked about the
+// missing leaves he calls on Jan at his lodging, friendly and fishing. Telling him of the friars
+// sets `kesselhut_knows_friars` (E4 the next vespers: he goes to Brother Wincenty). The visit
 // ends with `e3_done`; ended early (Esc) he waits and it starts again from the top.
 
 === kesselhut ===

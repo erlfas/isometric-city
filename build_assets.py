@@ -6540,12 +6540,57 @@ def build_items(mats):
         add_box(bm, 1.08, 0.0, 0.5, 0.07, 0.07, 1.0, mat_idx=DARK)                 # the cross
         add_box(bm, 1.08, 0.0, 0.78, 0.06, 0.48, 0.07, mat_idx=DARK)
 
+    def spot_grave_bare(bm):  # outside holy ground, by the town wall: a bare mound, no cross, clods
+        add_box(bm, 0.0, 0.0, 0.05, 1.9, 0.85, 0.1, mat_idx=EARTH)
+        add_beehive_dome(bm, 0.0, 0.0, 0.08, 0.38, 0.16, segs_u=8, segs_v=2, mat_idx=EARTH)
+        for x, y, s in ((-0.75, 0.5, 0.12), (0.4, -0.52, 0.1), (0.95, 0.35, 0.08), (-0.2, 0.55, 0.07)):
+            add_box(bm, x, y, s / 2, s, s * 0.8, s, mat_idx=EARTH)
+
+    def spot_churchyard(bm):
+        """The Fara's churchyard north of the church (RPG M5): a low paling 14 x 12 m (a gap on
+        the east side, toward the church's east end, for the procession), old graves in the
+        west half, mounds with crosses or a stone, the head to the west. Blender x = east (the
+        town's x), y = north (-z)."""
+        hx, hy, gap = 7.0, 6.0, 1.5
+        def rail_x(y, x0, x1):
+            for z in (0.36, 0.78):
+                add_box(bm, (x0 + x1) / 2, y, z, x1 - x0, 0.04, 0.05, mat_idx=PLANK)
+        def rail_y(x, y0, y1):
+            for z in (0.36, 0.78):
+                add_box(bm, x, (y0 + y1) / 2, z, 0.04, y1 - y0, 0.05, mat_idx=PLANK)
+        posts = set()
+        for k in range(11):
+            x = -hx + k * 1.4
+            posts.add((round(x, 2), -hy)); posts.add((round(x, 2), hy))
+        for y in (-6.0, -4.5, -3.0, -1.5, 1.5, 3.0, 4.5, 6.0):
+            posts.add((hx, y))
+        for y in (-4.6, -3.2, -1.8, -0.4, 1.0, 2.4, 3.8):
+            posts.add((-hx, y))
+        for x, y in posts:
+            add_box(bm, x, y, 0.43, 0.08, 0.08, 0.86, mat_idx=DARK)
+        rail_x(-hy, -hx, hx); rail_x(hy, -hx, hx)
+        rail_y(-hx, -hy, hy)
+        rail_y(hx, -hy, -gap); rail_y(hx, gap, hy)
+        # old graves (town x, z relative to the middle; Blender y = -z): a sunken mound, a
+        # wooden cross at the head (west), some leaning; one with a grey stone
+        for gx, gz, kind, lean in ((-5.2, -3.5, "cross", 0.0), (-5.2, 0.0, "cross", 0.12), (-5.2, 3.5, "stone", 0.0),
+                                   (-2.6, -4.2, "cross", -0.08), (-2.6, 3.6, "cross", 0.0)):
+            gy = -gz
+            add_box(bm, gx, gy, 0.04, 1.8, 0.8, 0.08, mat_idx=EARTH)
+            hxp = gx - 0.95
+            if kind == "stone":
+                add_box(bm, hxp, gy, 0.32, 0.12, 0.5, 0.64, mat_idx=LEAD)
+            else:
+                add_timber_beam(bm, V((hxp, gy, 0.0)), V((hxp + lean, gy, 0.88)), width=0.07, depth=0.07, mat_idx=DARK)
+                add_box(bm, hxp + lean * 0.7, gy, 0.64, 0.06, 0.42, 0.06, mat_idx=DARK)
+
     makers = [("item_I1", i1), ("item_I2", i2), ("item_I3", i3), ("item_I4", i4), ("item_I5", i5),
               ("item_I6", i6), ("item_I7", i7), ("item_I8", i8), ("item_I9", i9), ("item_I10", i10),
               ("item_I11", i11), ("item_I12", i12), ("item_I13", i13), ("item_I14", i14), ("item_I15", i15),
               ("item_I16", i16), ("item_I17", i17), ("item_I18", i18),
               ("spot_desk", spot_desk), ("spot_chest", spot_chest), ("spot_chest_open", spot_chest_open),
-              ("spot_register", spot_register), ("spot_bier", spot_bier), ("spot_grave", spot_grave)]
+              ("spot_register", spot_register), ("spot_bier", spot_bier), ("spot_grave", spot_grave),
+              ("spot_grave_bare", spot_grave_bare), ("spot_churchyard", spot_churchyard)]
     objs = []
     for name, make in makers:
         bm = bmesh.new()

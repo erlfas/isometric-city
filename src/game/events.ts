@@ -1,4 +1,5 @@
 import type { Citizen } from '../types';
+import type { Activity } from '../engine/life';
 import type { SimulationEngine } from '../engine/simulation';
 import type { ThreeIsometricRenderer } from '../engine/three-renderer';
 import type { Soundscape } from '../engine/audio';
@@ -8,6 +9,7 @@ import type { Conversation } from './conversation';
 import type { GameStory } from './story';
 import type { Cast } from './cast';
 import { L } from './lines';
+import type { ItemsData } from './inventory';
 
 /**
  * The story's timed and flag-triggered events (RPG M5; docs/story/case_drowned_scribe.md
@@ -15,11 +17,15 @@ import { L } from './lines';
  * people out of their routine with `sim.override` (a place, a state, until when) and lets them
  * go afterwards (`sim.clearOverride`: back to their day).
  *
- * - E2, the funeral (day 2, terce): the priest, the cast and a dozen mourners gather at the bier
- *   before the Fara's south porch (9:00, the knell), the priest says the office; at 9:45 the
- *   body is carried to the grave (in the churchyard if Jan has shown the priest how Mikołaj died,
- *   flag `burial_holy`; otherwise outside it, by the wall) and buried (flags `e2_buried` and
- *   `buried_holy` | `buried_wall`: the bier goes, the grave shows); all go home at 10:30.
+ * - E2, the funeral (day 2, terce): told by the priest and the journal ("tomorrow / today at
+ *   terce"), a thought of Jan's on the morning of day 2 and a passing bell after the prime peal.
+ *   The priest, the cast and a dozen mourners (called from 5:12, when the gates open, so the
+ *   farthest are there by 9:00) gather at the bier before the Fara's south porch (the knell
+ *   after the terce peal), the priest says the office; at 9:36 the procession goes to the grave
+ *   (flag `e2_procession`: too late to tell the priest; in the churchyard if Jan has shown him
+ *   how Mikołaj died, flag `burial_holy`; otherwise by the town wall) and once most are there
+ *   he is buried (flags `e2_buried` and `buried_holy` | `buried_wall`: the bier goes, the grave
+ *   shows); all go home at 11:00.
  * - E3 (the first evening after Jan asks about the missing leaves, flag `asked_leaves`):
  *   Kesselhut waits at Jan's lodging from vespers to 20:30 and walks up to him when he comes
  *   (Ink `kesselhut`, `e3_now`); every evening until Ink sets `e3_done`.
@@ -30,15 +36,24 @@ import { L } from './lines';
  *   leaves the mill at 17:00 and drinks at Dorota's until compline; the mill stands empty.
  * - V1 / V2, the vigil by the bier until the funeral: the priest by day (8-19; the Fara has no
  *   interior, so in it he could not be talked to), Agnieszka praying at vespers (18-19).
- * - E7, the council (day 3 at nones, then daily): the wójt, Kesselhut and six councillors sit
- *   before the town hall's arcade until 16:30 (`council_now`; the accusation is M6).
+ * - E7, the council (day 3 at nones, then daily): the wójt, Kesselhut and six councillors (men)
+ *   sit before the town hall's arcade until 16:30 (`council_now`; the accusation is M6).
+ * - W1, the wójt by day (8:30-18, not during the funeral or the council): before the town hall's
+ *   arcade, where he can be talked to (the town hall has no interior).
+ *
+ * One citizen can be in two events (Kesselhut leaves the council for E3): the later one's
+ * override replaces the earlier's, and an event lets go only of those still on its own
+ * override (Member.act), so the council's end does not wipe his visit. While Jan is near and
+ * outdoors, what stands between the camera and an event's leading people is ghosted (the
+ * conversation's ghostForPair), and the first time he sees E2 or E7 the camera eases in on it.
  *
  * Each event has a window in day hours: participants set off early enough to be there at its
  * start (their walk estimated by `sim.travelHours`), stand at their places facing what matters
  * (the bier, the grave, the wójt), play listen / talk loops and one-off gestures, and are let
  * go at its end. An event becomes *done* by its own rule (fixed ones at their end, E3 when Ink
- * sets `e3_done`, the repeating ones per day). A fixed event the clock jumped over (a night's
- * sleep, a debug hour) is done without anyone walking (E2's flags set).
+ * sets `e3_done`, the repeating ones per day). A funeral the clock jumped over (a night's sleep,
+ * a debug hour) is done without anyone walking (E2's flags set); a skipped E3 / E4 is not done
+ * and comes the next evening.
  *
  * Saved: the done events and when the trigger flags were set (`state()` / `restore()`); what is
  * under way is derived again from the clock, and its people are seated at their places.
@@ -47,8 +62,7 @@ import { L } from './lines';
 /** The case's events, and the vigil by the body before the funeral: V1 the priest by day (so he
  *  can be talked to: the Fara has no interior and he would be out of reach in it), V2 Agnieszka
  *  praying by the body at vespers (case section 4). */
-export type EventId = 'E2' | 'E3' | 'E4' | 'E5' | 'E7' | 'V1' | 'V2';
-export const EVENT_IDS: EventId[] = ['E2', 'E3', 'E4', 'E5', 'E7', 'V1', 'V2'];
+export type EventId = 'E2' | 'E3' | 'E4' | 'E5' | 'E7' | 'V1' | 'V2' | 'W1';
 
 export interface EventsState {
   done: string[];
@@ -68,6 +82,8 @@ interface Member {
   /** Clock it sets off at. */
   leave: number;
   sent: boolean;
+  /** The override this event gave it (sim.override's); another event's since = not ours. */
+  act: Readonly<Activity> | null;
   /** Loop while there. */
   anim: 'listen' | 'talk' | 'idle' | null;
   /** Next one-off gesture (real s). */
@@ -90,6 +106,10 @@ interface Running {
   /** E3: seconds before he follows Jan again. */
   recall: number;
   seen: boolean;
+  /** E3: real seconds before he tries to open the conversation again (it was refused). */
+  openIn: number;
+  /** E2: the passing bell at prime has been rung (or its time passed unheard). */
+  prime: boolean;
 }
 
 interface Def {
@@ -101,17 +121,28 @@ interface Def {
   applies(day: number, t0: number, t1: number): boolean;
 }
 
-/** The funeral's places (world x, z): the bier before the Fara's south porch, the two graves. */
-export const FUNERAL = {
-  bier: { x: 133.3, z: 33.9 },
-  priest: { x: 133.3, z: 32.3 },
-  graveHoly: { x: 121.5, z: 33.0 },
-  graveWall: { x: 112.5, z: 26.5 },
-};
+/** The funeral's places (world x, z): the bier before the Fara's south porch, the two graves
+ *  (the churchyard's, north of the church; outside it by the town wall). Defaults: the
+ *  constructor reads them from story/items.json (hotspots body, grave_holy, grave_wall). */
+export interface FuneralPlaces { bier: P; priest: P; graveHoly: P; graveWall: P }
+type P = { x: number; z: number };
 /** The council before the town hall's arcade: the wójt's place and where the ring faces. */
 export const COUNCIL = { head: { x: -1.6, z: 6.0 }, centre: { x: -1.6, z: 8.6 } };
 
-const E2_BURIAL = 9.75;
+/** E2: the procession to the grave sets off (day hour; the graves are 40-60 m from the bier,
+ *  some 25-40 sim minutes' walk round the church). */
+const E2_BURIAL = 9.6;
+/** E2: buried once this share of the mourners is at the grave (or this long after the
+ *  procession set off, h). */
+const E2_AT_GRAVE = 0.7, E2_GRAVE_LATE = 0.75;
+/** Set off this much earlier than the walk estimate says (it is straight-line x 1.35; round
+ *  the gates and the bridge it is often more), and a margin (h). */
+const LEAVE_SLACK = 1.3, LEAVE_MARGIN = 0.25;
+/** Real seconds after a canonical hour's peal before the story's own bell (no clash). */
+const AFTER_PEAL = 16;
+/** The camera's zoom when it eases in on E2 / E7 the first time (the player's is ~14). */
+const FRAME_ZOOM = 9;
+type View = { x: number; z: number; zoom: number };
 /** Jan this near (m) sees what an event shows (a thought, E4's flag). */
 const SEE_R = 18;
 /** E3: Kesselhut walks up to Jan this near. */
@@ -141,14 +172,30 @@ export class StoryEvents {
   private story: GameStory;
   private cast: Cast;
   private inkVars = new Map<string, boolean>();
+  readonly funeral: FuneralPlaces = {
+    bier: { x: 133.3, z: 33.9 }, priest: { x: 133.3, z: 32.3 },
+    graveHoly: { x: 149.5, z: -2.0 }, graveWall: { x: 171.5, z: -12.0 },
+  };
+  /** The ghost set this class put on the renderer (talkPair) while Jan watches an event. */
+  private watchPair: Citizen[] | null = null;
+  /** The camera easing in on an event the first time it is seen (real s left). */
+  private frame: { o: View; from: View; to: View; t: number } | null = null;
 
   constructor(d: { sim: SimulationEngine; renderer: ThreeIsometricRenderer; audio: Soundscape; player: Player;
-    conversation: Conversation; story: GameStory; cast: Cast }) {
+    conversation: Conversation; story: GameStory; cast: Cast; items?: ItemsData }) {
     this.sim = d.sim; this.renderer = d.renderer; this.audio = d.audio; this.player = d.player;
     this.conversation = d.conversation; this.story = d.story; this.cast = d.cast;
+    // the bier and the graves where story/items.json puts them (one place for both)
+    const at = (id: string) => d.items?.hotspots.find((h) => h.id === id)?.at;
+    const b = at('body'), gh = at('grave_holy'), gw = at('grave_wall');
+    if (b) { this.funeral.bier = { x: b[0], z: b[2] }; this.funeral.priest = { x: b[0], z: b[2] - 1.6 }; }
+    if (gh) this.funeral.graveHoly = { x: gh[0], z: gh[2] };
+    if (gw) this.funeral.graveWall = { x: gw[0], z: gw[2] };
     const flagBy = (f: string, t: number) => this.flagAt[f] !== undefined && this.flagAt[f] < t;
+    const any = (id: EventId) => { for (const r of this.running.values()) if (r.id === id) return true; return false; };
     this.defs = [
-      { id: 'E2', call: 6.8, start: 9, end: 10.5, repeat: false, applies: (day) => day === 2 },
+      // called from 5:12 (the gates open at 5): the farthest mourner walks 2.6 h
+      { id: 'E2', call: 5.2, start: 9, end: 11, repeat: false, applies: (day) => day === 2 },
       { id: 'E3', call: 15.5, start: 18, end: 20.5, repeat: false,
         applies: (_day, t0) => flagBy('asked_leaves', t0) && !this.story.flags.has('e3_done') },
       // (he lives inside the walls and Jan's lodging is outside them: told in E3, he goes the
@@ -157,8 +204,11 @@ export class StoryEvents {
         applies: (_day, t0) => !this.running.has('E3') && (flagBy('kesselhut_knows_friars', t0)
           || (this.clueAt('C12') !== null && this.clueAt('C12')! + 24 <= t0)) },
       // he leaves the mill at 17:00 whatever his walk: the mill is empty from then
-      { id: 'E5', call: 17, start: 17, end: 21, repeat: true, applies: (_day, t0) => flagBy('bartosz_pressed', t0) },
+      // (let go at 20:15, so he is home inside the walls before the gates shut)
+      { id: 'E5', call: 17, start: 17, end: 20.25, repeat: true, applies: (_day, t0) => flagBy('bartosz_pressed', t0) },
       { id: 'E7', call: 14.0, start: 15, end: 16.5, repeat: true, applies: (day) => day >= 3 },
+      // (after E2 and E7 in this list: one starting ends W1 in the same sync)
+      { id: 'W1', call: 8.2, start: 8.5, end: 18, repeat: true, applies: () => !any('E2') && !any('E7') },
       { id: 'V1', call: 7.5, start: 8, end: 19, repeat: true,
         applies: () => !this.story.flags.has('e2_buried') && !this.running.has('E2') },
       { id: 'V2', call: 17.2, start: 18, end: 19, repeat: true,
@@ -187,10 +237,121 @@ export class StoryEvents {
   update(dt: number): void {
     this.sync(this.sim.clockHours, false);
     for (const r of this.running.values()) this.tend(r, dt);
-    this.setInk('funeral_now', this.running.has('E2'));
-    this.setInk('e3_now', this.running.has('E3'));
-    const e7 = [...this.running.values()].some((r) => r.id === 'E7' && this.sim.clockHours >= r.t0);
-    this.setInk('council_now', e7);
+    // (from the event's start, not its call: met on his way there he is not there yet)
+    this.setInk('funeral_now', this.isOn('E2'));
+    this.setInk('e3_now', this.isOn('E3'));
+    this.setInk('council_now', this.isOn('E7'));
+    this.morning();
+    this.watch(dt);
+  }
+
+  /** An event of this kind under way (its start reached, not only called). */
+  private isOn(id: EventId): boolean {
+    const clock = this.sim.clockHours;
+    for (const r of this.running.values()) if (r.id === id && clock >= r.t0) return true;
+    return false;
+  }
+
+  /** Day 2 before terce: Jan's thought naming the funeral's place and hour, once (after the
+   *  night's sleep, when nothing else holds him). */
+  private morning(): void {
+    if (this.done.has('E2.told') || this.done.has('E2') || this.story.dayAt(this.sim.clockHours) !== 2) return;
+    const h = this.sim.simTimeHours;
+    if (h < 5 || h >= 9 || this.busy?.() || this.conversation.active) return;
+    this.done.add('E2.told');
+    this.log.push({ key: 'E2', what: 'told', clock: this.sim.clockHours });
+    this.onToast?.('jan.e2.morning.01');
+  }
+
+  /** The ambient knot's period for an event's member at its place (ambient.ink): what a mourner
+   *  or a councillor says there, instead of trade talk. Null = the time of day's. */
+  eventPeriod(c: Citizen): string | null {
+    for (const r of this.running.values()) {
+      if ((r.id !== 'E2' && r.id !== 'E7') || this.sim.clockHours < r.t0 - 0.5) continue;
+      const m = r.members.find((q) => q.c === c);
+      if (m && this.own(m)) return r.id === 'E2' ? 'funeral' : 'council';
+    }
+    return null;
+  }
+
+  /** Still on the override this event gave it (not let go, not taken by another event). */
+  private own(m: Member): boolean { return m.act !== null && this.sim.overrideOf(m.i) === m.act; }
+
+  /** Jan near an event under way and outdoors: what stands between the camera and him and its
+   *  leading people is ghosted (renderer.talkPair, as a conversation's); once they are on
+   *  screen it is seen (E4's flag, the thoughts; E2 / E7 framed once). */
+  private watch(dt: number): void {
+    const jan = this.player.jan, conv = this.conversation;
+    let pair: Citizen[] | null = null;
+    if (!conv.active && !jan.hidden && !this.sim.insideOf(jan)) {
+      const jx = jan.currentX ?? 0, jz = jan.currentZ ?? 0;
+      for (const r of this.running.values()) {
+        if (r.phase === 'call' || r.id === 'E3' || r.id === 'E5' || r.id === 'W1') continue;
+        const lead = this.leading(r);
+        if (!lead.some((c) => Math.hypot((c.currentX ?? 0) - jx, (c.currentZ ?? 0) - jz) < SEE_R)) continue;
+        pair = [jan, ...lead];
+        if (!r.seen && lead.every((c) => this.onScreen(c))) this.seen(r, lead);
+        break;
+      }
+    }
+    if (pair) { this.renderer.talkPair = pair; this.watchPair = pair; }
+    else if (this.watchPair) {
+      if (this.renderer.talkPair === this.watchPair) this.renderer.talkPair = null;
+      this.watchPair = null;
+    }
+    this.ease(dt);
+  }
+
+  /** Up to two of an event's people at their places: the lead, then the cast (ghosting rays
+   *  are cast per person, so not the whole crowd). */
+  private leading(r: Running): Citizen[] {
+    const out: Citizen[] = [];
+    for (const role of ['lead', 'cast'] as const) {
+      for (const m of r.members) {
+        if (out.length >= 2) return out;
+        if (m.role === role && !m.c.hidden && this.own(m) && this.sim.atOverride(m.i)) out.push(m.c);
+      }
+    }
+    return out;
+  }
+
+  private onScreen(c: Citizen): boolean {
+    const p = this.renderer.worldToScreen(c.currentX ?? 0, (c.y ?? 0) + 1, c.currentZ ?? 0);
+    return p.x > 30 && p.y > 30 && p.x < window.innerWidth - 30 && p.y < window.innerHeight - 30;
+  }
+
+  private seen(r: Running, lead: Citizen[]): void {
+    r.seen = true;
+    this.log.push({ key: r.key, what: 'seen', clock: this.sim.clockHours });
+    const thought = r.id === 'E2' ? 'jan.e2.watch.01' : r.id === 'E4' ? 'jan.e4.seen.01' : r.id === 'E7' ? 'jan.e7.watch.01' : null;
+    if (r.id === 'E4') this.story.setFlag('e4_seen');
+    if (thought) this.onToast?.(thought);
+    if ((r.id !== 'E2' && r.id !== 'E7') || this.renderer.cameraOverride) return;
+    // the camera eases in on it for a few seconds (between Jan and the lead), then lets go
+    const jan = this.player.jan, c = lead[0];
+    const x = (c.currentX ?? 0) * 0.7 + (jan.currentX ?? 0) * 0.3, z = (c.currentZ ?? 0) * 0.7 + (jan.currentZ ?? 0) * 0.3;
+    const cp = this.renderer.currentPos, zoom = this.renderer.zoom;
+    const o = { x: cp.x, z: cp.z, zoom };
+    this.frame = { o, from: { ...o }, to: { x, z, zoom: Math.min(zoom, FRAME_ZOOM) }, t: 0 };
+    this.renderer.cameraOverride = o;
+  }
+
+  /** The framing of seen(): eased in over 1.2 s, held to 4.5 s, then let go (the camera lerps
+   *  back to Jan); dropped at once for a conversation or another override. */
+  private ease(dt: number): void {
+    const f = this.frame;
+    if (!f) return;
+    const mine = this.renderer.cameraOverride === f.o;
+    f.t += dt;
+    if (!mine || this.conversation.active || f.t >= 4.5) {
+      if (mine) this.renderer.cameraOverride = null;
+      this.frame = null;
+      return;
+    }
+    const e = Math.min(1, f.t / 1.2), s = e * e * (3 - 2 * e);
+    f.o.x = f.from.x + (f.to.x - f.from.x) * s;
+    f.o.z = f.from.z + (f.to.z - f.from.z) * s;
+    f.o.zoom = f.from.zoom + (f.to.zoom - f.from.zoom) * s;
   }
 
   private setInk(name: string, v: boolean): void {
@@ -231,18 +392,39 @@ export class StoryEvents {
 
   private start(def: Def, key: string, day: number, t0: number, t1: number, clock: number): Running {
     const r: Running = { key, id: def.id, day, t0, t1, members: [], phase: 'call', bubbleIn: 3, bubbleK: 0,
-      approaching: false, approached: false, knocked: false, recall: 0, seen: false };
+      approaching: false, approached: false, knocked: false, recall: 0, seen: false, openIn: 0, prime: false };
     this.running.set(key, r);
     if (def.id === 'E2') this.castFuneral(r);
     else if (def.id === 'E3') this.castVisit(r);
     else if (def.id === 'E4') this.castFriary(r);
     else if (def.id === 'E5') this.castTavern(r);
     else if (def.id === 'E7') this.castCouncil(r);
+    else if (def.id === 'W1') this.castWojt(r);
     else this.castVigil(r, def.id === 'V1' ? 'priest' : 'agnieszka');
-    for (const m of r.members) m.leave = Math.max(this.clockOf(day, def.call), t0 - this.sim.travelHours(m.i, m.loc) - 0.15);
+    this.leaveTimes(r, def);
     this.log.push({ key, what: 'start', clock });
     this.onChange?.(key, true);
     return r;
+  }
+
+  /** When each member sets off: early enough to be there at the start (its walk from where it
+   *  is now), not before the call. */
+  private leaveTimes(r: Running, def: Def): void {
+    for (const m of r.members) if (!m.sent) m.leave = Math.max(this.clockOf(r.day, def.call), this.leaveBy(m, r));
+  }
+
+  /** The latest clock m can set off from where it is now and be there at the start. */
+  private leaveBy(m: Member, r: Running): number {
+    return r.t0 - this.sim.travelHours(m.i, m.loc) * LEAVE_SLACK - LEAVE_MARGIN;
+  }
+
+  /** After a load has seated everyone for the saved clock: the leave times of those not yet
+   *  sent again, from where they are now (restore ran before the clock seated them). */
+  refreshLeave(): void {
+    for (const r of this.running.values()) {
+      const def = this.defs.find((d) => d.id === r.id);
+      if (def) this.leaveTimes(r, def);
+    }
   }
 
   /** Let everyone go (back to their day); done if `over` (the event took place). */
@@ -262,12 +444,17 @@ export class StoryEvents {
     this.log.push({ key, what, clock });
   }
 
+  /** Let a member go, only if it is still on this event's override (another event that took
+   *  it over since keeps it, its look and loops included). */
   private release(m: Member): void {
+    if (!m.sent) return;
+    if (!this.own(m)) { m.act = null; return; }
     const c = m.c;
     c.gesture = undefined;
     if (c.activityAnim === 'talk' || c.activityAnim === 'listen') c.activityAnim = undefined;
     c.faceYaw = undefined;
-    this.sim.clearOverride(m.i);
+    this.sim.clearOverride(m.i, m.act);
+    m.act = null;
   }
 
   /** The funeral's end, or a funeral that took place without Jan: the body is buried. */
@@ -278,6 +465,7 @@ export class StoryEvents {
 
   /** Buried in the churchyard (holy) or by the wall: the bier goes, the grave shows. */
   private buryAt(holy: boolean): void {
+    this.story.setFlag('e2_procession');
     if (holy) this.story.setFlag('buried_holy'); else this.story.setFlag('buried_wall');
     this.story.setFlag('e2_buried');
   }
@@ -289,13 +477,16 @@ export class StoryEvents {
       for (const m of r.members) if (clock >= m.leave) { this.send(m, r); this.sim.seatOverride(m.i); }
       return;
     }
-    if (r.id === 'E2' && clock >= this.clockOf(r.day, E2_BURIAL)) this.toGrave(r);
+    const grave = r.id === 'E2' && clock >= this.clockOf(r.day, E2_BURIAL);
+    if (grave) this.toGrave(r, true);
     for (const m of r.members) { this.send(m, r); this.sim.seatOverride(m.i); }
+    // seated round the grave: he is in it (no knell on a load)
+    if (grave && !this.story.flags.has('e2_buried')) this.buryAt(this.story.flags.has('burial_holy'));
   }
 
   private send(m: Member, r: Running): void {
     m.sent = true;
-    this.sim.override(m.i, m.loc, m.state, m.task, r.t1);
+    m.act = this.sim.override(m.i, m.loc, m.state, m.task, r.t1);
   }
 
   // ---------------------------------------------------------------- who goes where
@@ -304,7 +495,7 @@ export class StoryEvents {
     face: { x: number; z: number }, anim: Member['anim']): Member | null {
     const c = this.sim.citizens[i];
     if (!c || c.controlled || i < 0) return null;
-    return { i, c, role, loc, state, task, fx: face.x, fz: face.z, leave: 0, sent: false, anim, nextGesture: 4 + Math.random() * 8 };
+    return { i, c, role, loc, state, task, fx: face.x, fz: face.z, leave: 0, sent: false, act: null, anim, nextGesture: 4 + Math.random() * 8 };
   }
 
   /** Distinct walkable points near the wanted ones (0.5 m cells, none twice). */
@@ -333,7 +524,7 @@ export class StoryEvents {
   private crowd(x: number, z: number, n: number, ok: (c: Citizen, i: number) => boolean): number[] {
     const sim = this.sim, out: { i: number; d: number }[] = [];
     sim.citizens.forEach((c, i) => {
-      if (c.controlled || this.story.cast.has(c.id) || sim.isCarried(i) || sim.overrideOf(i)) return;
+      if (c.controlled || this.story.cast.has(c.id) || sim.isCarried(i) || sim.isReserved(i) || sim.isSummoned(i)) return;
       const role = sim.life.minds[i]?.role;
       if (role === 'guard_day' || role === 'guard_night') return;
       if (!ok(c, i)) return;
@@ -346,7 +537,7 @@ export class StoryEvents {
   }
 
   private castFuneral(r: Running): void {
-    const B = FUNERAL.bier;
+    const F = this.funeral, B = F.bier;
     const priest = this.cast.index('priest');
     const castIds = ['agnieszka', 'wojt', 'kesselhut', 'wincenty', 'barbara', 'dorota', 'bartosz', 'sedziwoj'];
     const people = [...castIds.map((s) => this.cast.index(s)).filter((i) => i >= 0),
@@ -357,7 +548,7 @@ export class StoryEvents {
       const row = Math.floor(k / 7), col = k % 7;
       want.push({ x: B.x + (col - 3) * 1.1 + (row % 2) * 0.5, z: B.z + 2.0 + row * 1.2 });
     }
-    const at = this.spots([FUNERAL.priest, ...want]);
+    const at = this.spots([F.priest, ...want]);
     const task = 'Mourning the town scribe at the Fara';
     if (priest >= 0) {
       const m = this.member(priest, 'lead', this.pt(at[0]), 'PRAYING', 'Saying the office of the dead', { x: B.x, z: B.z + 6 }, 'talk');
@@ -369,13 +560,14 @@ export class StoryEvents {
     });
   }
 
-  /** The burial: everyone round the grave (holy ground or by the wall), the bier gone. */
-  private toGrave(r: Running): void {
+  /** The procession: everyone to the grave (holy ground or by the wall); the bier stays until
+   *  most are there (tend: buryAt). `seat`: a load into it (no knell). */
+  private toGrave(r: Running, seat = false): void {
     if (r.phase === 'grave') return;
     r.phase = 'grave';
     const holy = this.story.flags.has('burial_holy');
-    const G = holy ? FUNERAL.graveHoly : FUNERAL.graveWall;
-    if (!this.story.flags.has('e2_buried')) this.buryAt(holy);
+    const G = holy ? this.funeral.graveHoly : this.funeral.graveWall;
+    this.story.setFlag('e2_procession');
     const n = r.members.length;
     const want = r.members.map((m, k) => {
       if (m.role === 'lead') return { x: G.x, z: G.z - 1.6 };
@@ -387,9 +579,9 @@ export class StoryEvents {
       m.loc = this.pt(at[k]);
       m.fx = G.x; m.fz = G.z;
       m.task = 'At the scribe’s burial';
-      if (m.sent) this.sim.override(m.i, m.loc, m.state, m.task, r.t1);
+      if (m.sent && this.own(m)) m.act = this.sim.override(m.i, m.loc, m.state, m.task, r.t1);
     });
-    this.audio.knell(9);
+    if (!seat) this.audio.knell(9);
     this.log.push({ key: r.key, what: holy ? 'burial_holy' : 'burial_wall', clock: this.sim.clockHours });
   }
 
@@ -423,7 +615,8 @@ export class StoryEvents {
   private castCouncil(r: Running): void {
     const H = COUNCIL.head, C = COUNCIL.centre;
     const w = this.cast.index('wojt'), k = this.cast.index('kesselhut');
-    const others = this.crowd(0, 0, COUNCILLORS, (c) => c.wealthClass === 'patrician'
+    // (the council of 1392: men, patricians, masters and merchants)
+    const others = this.crowd(0, 0, COUNCILLORS, (c) => c.gender === 'male' && c.wealthClass === 'patrician'
       && (c.guildRank === 'master' || c.guildRank === 'guildmaster' || c.guildRank === 'foreign_merchant'));
     const people = [k, ...others].filter((i) => i >= 0);
     const want = people.map((_i, n) => {
@@ -441,11 +634,21 @@ export class StoryEvents {
     });
   }
 
+  /** W1: the wójt by day before the town hall's arcade, at the council's head place, facing
+   *  the square (the town hall has no interior: inside he could not be talked to). */
+  private castWojt(r: Running): void {
+    const w = this.cast.index('wojt');
+    if (w < 0) return;
+    const p = this.spots([COUNCIL.head])[0];
+    const m = this.member(w, 'lead', this.pt(p), 'WORKING', 'Hearing petitions before the town hall', COUNCIL.centre, 'idle');
+    if (m) r.members.push(m);
+  }
+
   /** The vigil by the bier: the priest at its head (by day), Agnieszka beside it (at vespers). */
   private castVigil(r: Running, who: 'priest' | 'agnieszka'): void {
-    const i = this.cast.index(who), B = FUNERAL.bier;
+    const i = this.cast.index(who), F = this.funeral, B = F.bier;
     if (i < 0) return;
-    const p = this.spots([who === 'priest' ? FUNERAL.priest : { x: B.x + 1.0, z: B.z + 1.3 }])[0];
+    const p = this.spots([who === 'priest' ? F.priest : { x: B.x + 1.0, z: B.z + 1.3 }])[0];
     const m = this.member(i, 'lead', this.pt(p), 'PRAYING', who === 'priest' ? 'Keeping vigil by the dead scribe' : 'Praying by her master',
       B, 'idle');
     if (m) { m.nextGesture = 2 + Math.random() * 6; r.members.push(m); }
@@ -455,22 +658,37 @@ export class StoryEvents {
 
   private tend(r: Running, dt: number): void {
     const clock = this.sim.clockHours;
-    for (const m of r.members) if (!m.sent && clock >= m.leave) this.send(m, r);
+    // (the walk estimated again from where it is now: someone who has gone off to work since
+    // the call sets off earlier)
+    for (const m of r.members) if (!m.sent && (clock >= m.leave || clock >= this.leaveBy(m, r))) this.send(m, r);
+    // E2's passing bell after the prime peal (the town is called to the funeral); not rung late
+    if (r.id === 'E2' && !r.prime && clock >= this.clockOf(r.day, 7)) {
+      r.prime = true;
+      if (clock < this.clockOf(r.day, 7.25)) {
+        this.audio.knell(3, AFTER_PEAL);
+        this.log.push({ key: r.key, what: 'prime', clock });
+      }
+    }
     if (r.phase === 'call' && clock >= r.t0) {
       r.phase = 'on';
-      if (r.id === 'E2') this.audio.knell(12);
-      if (r.id === 'E7') this.audio.knell(5);
+      // the knell after the terce / nones peal, not under it; not on a load or a jump into it
+      if (clock < r.t0 + 0.25) {
+        if (r.id === 'E2') this.audio.knell(12, AFTER_PEAL);
+        if (r.id === 'E7') this.audio.knell(5, AFTER_PEAL);
+      }
       this.log.push({ key: r.key, what: 'begin', clock });
     }
-    if (r.id === 'E2' && clock >= this.clockOf(r.day, E2_BURIAL)) this.toGrave(r);
-    const jan = this.player.jan;
-    const jx = jan.currentX ?? 0, jz = jan.currentZ ?? 0;
+    if (r.id === 'E2' && clock >= this.clockOf(r.day, E2_BURIAL)) {
+      this.toGrave(r);
+      if (!this.story.flags.has('e2_buried') && this.atGrave(r, clock)) {
+        this.buryAt(this.story.flags.has('burial_holy'));
+        this.log.push({ key: r.key, what: 'buried', clock });
+      }
+    }
     const talking = this.conversation.active ? this.conversation.partner : null;
-    let near = false;
     for (const m of r.members) {
       const c = m.c;
-      if (c === talking || !this.sim.atOverride(m.i)) continue;
-      if (Math.hypot((c.currentX ?? 0) - jx, (c.currentZ ?? 0) - jz) < SEE_R) near = true;
+      if (c === talking || !this.own(m) || !this.sim.atOverride(m.i)) continue;
       if (r.phase === 'call' && r.id !== 'E3' && r.id !== 'E5') { c.activityAnim = 'idle'; } else if (m.anim) c.activityAnim = m.anim;
       if (!c.hidden && m.anim) c.faceYaw = Math.atan2(m.fx - (c.currentX ?? 0), m.fz - (c.currentZ ?? 0));
       if (c.gesture) {
@@ -485,16 +703,24 @@ export class StoryEvents {
       }
     }
     if (r.phase !== 'call') this.bubbles(r, dt);
-    if (near && !r.seen && r.phase !== 'call') {
-      r.seen = true;
-      const thought = r.id === 'E2' ? 'jan.e2.watch.01' : r.id === 'E4' ? 'jan.e4.seen.01' : r.id === 'E7' ? 'jan.e7.watch.01' : null;
-      if (r.id === 'E4') this.story.setFlag('e4_seen');
-      if (thought && !this.conversation.active) this.onToast?.(thought);
-    }
     if (r.id === 'E3') this.visit(r, dt);
   }
 
+  /** E2: most of the mourners at the grave (the priest among them), or long enough after the
+   *  procession set off: he is buried now. */
+  private atGrave(r: Running, clock: number): boolean {
+    if (clock >= this.clockOf(r.day, E2_BURIAL + E2_GRAVE_LATE)) return true;
+    let there = 0, n = 0, lead = false;
+    for (const m of r.members) {
+      if (!this.own(m)) continue;
+      n++;
+      if (this.sim.atOverride(m.i)) { there++; if (m.role === 'lead') lead = true; }
+    }
+    return lead && there >= n * E2_AT_GRAVE;
+  }
+
   private gestureFor(r: Running, m: Member): string {
+    if (r.id === 'W1') return 'nod';
     if (r.id === 'V1' || r.id === 'V2') return 'cross';
     if (r.id === 'E2') return m.role === 'lead' ? 'cross' : Math.random() < 0.6 ? 'cross' : 'nod';
     if (r.id === 'E4') return m.role === 'lead' ? (Math.random() < 0.5 ? 'point' : 'shrug') : 'turn_away';
@@ -507,7 +733,7 @@ export class StoryEvents {
     if (r.bubbleIn > 0 || this.conversation.open) return;
     r.bubbleIn = 6 + Math.random() * 3;
     const say = (who: Member | undefined, id: string) => {
-      if (!who || who.c.hidden || !this.sim.atOverride(who.i)) return;
+      if (!who || who.c.hidden || !this.own(who) || !this.sim.atOverride(who.i)) return;
       this.renderer.triggerSpeechBubble(who.c.id, L(id), who.c.currentX ?? 0, who.c.currentZ ?? 0);
       this.audio.voice(who.c.currentX ?? 0, who.c.currentZ ?? 0, who.c.gender === 'female');
     };
@@ -541,7 +767,13 @@ export class StoryEvents {
       if (r.approached) { this.stopApproach(r); return; }
       const d = Math.hypot((c.currentX ?? 0) - (jan.currentX ?? 0), (c.currentZ ?? 0) - (jan.currentZ ?? 0));
       const idle = this.sim.controlState(jan.id)?.phase === 'IDLE';
-      if (this.sim.waiting(k) && d < 2.6 && idle && !this.busy?.()) { conv.openWith(c); return; }
+      // (refused, e.g. Jan just turned busy: again in a moment, not every frame)
+      r.openIn -= dt;
+      if (this.sim.waiting(k) && d < 2.6 && idle && !this.busy?.() && r.openIn <= 0) {
+        conv.openWith(c);
+        if (!conv.active) r.openIn = 1.5;
+        return;
+      }
       // Jan walked on: he follows to where Jan stops (now and then)
       r.recall -= dt;
       if (r.recall <= 0 && this.sim.waiting(k) && d > 2.6 && idle) this.callTo(r);
@@ -584,7 +816,8 @@ export class StoryEvents {
   state(): EventsState { return { done: [...this.done], flagAt: { ...this.flagAt } }; }
 
   /** Back to a saved state at the saved clock: what was under way starts again, its people
-   *  seated at their places (call before the clock seats everyone, so they are seated there). */
+   *  seated at their places (call before the clock seats everyone, so they are seated there;
+   *  then refreshLeave, once they are). */
   restore(s: EventsState | undefined, clock: number): void {
     for (const r of [...this.running.values()]) {
       this.running.delete(r.key);
@@ -600,10 +833,11 @@ export class StoryEvents {
     this.syncAt(clock);
   }
 
-  /** The events at a clock not reached by running (a debug jump, a load): seated. */
+  /** The events at a clock not reached by running (a debug jump, a load): seated. (Debug:
+   *  `sim.setTime(h)` moves the hour, not the unwrapped clock the events run on; jump with the
+   *  `story=...&day=..&hour=..` hash instead, which starts the clock there.) */
   syncAt(clock: number): void {
     this.sync(clock, true);
-    // E2's bier and grave follow its phase: hotspots read the flags (refreshed by onFlag)
   }
 
   /** Checks: what runs, who takes part and whether they are there. */
@@ -620,6 +854,8 @@ export class StoryEvents {
           phase: this.sim.phaseOf(m.i), anim: m.c.activityAnim ?? null })),
       })),
       overrides: this.sim.overrideList().length,
+      /** Overrides no running event owns (left behind: should be 0). */
+      leaked: this.sim.overrideList().filter((o) => ![...this.running.values()].some((r) => r.members.some((m) => m.i === o.i && this.own(m)))).length,
       log: this.log.slice(-40),
     };
   }

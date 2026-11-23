@@ -39,6 +39,7 @@
 === wincenty ===
 # pace:click
 {
+- funeral_now: wincenty.funeral.01 # gesture:cross
 - has_flag("e4_seen"): wincenty.e4.01 # gesture:turn_away
 - else: wincenty.greet.01 # gesture:cross
 }
@@ -49,26 +50,39 @@
 
 // Father Tomasz, the parish priest of the Fara (a minor speaking role, M5): the body lies before
 // his church until the funeral (E2). Jan, having seen the wound (C3), can tell him it was no
-// fall and no self-murder: `burial_holy` (the burial in the churchyard, not by the wall).
+// fall and no self-murder: `burial_holy` (the burial in the churchyard, not by the wall), until
+// the body is carried to the grave (`e2_procession`, 9:36 on day 2): the funeral is at terce on
+// day 2, which he says (and the journal keeps).
 === priest ===
 # pace:click
 {
-- has_flag("e2_buried"): priest.after.01 # gesture:cross
 - funeral_now: priest.funeral.01
+- has_flag("e2_buried"): priest.after.01 # gesture:cross
+- day >= 2: priest.greet.today.01 # gesture:cross
 - else: priest.greet.01 # gesture:cross
 }
 - (opts)
 // (function calls with a string are kept out of the choices' conditions: the lint reads a
 // choice's strings as its label)
 ~ temp buried = has_flag("e2_buried")
+~ temp carried = has_flag("e2_procession")
 ~ temp holy = has_flag("burial_holy")
 ~ temp wound = has_clue("C3")
 * { not buried } [choice.priest.burial]
     jan.priest.burial.01
-    { holy: priest.burial.holy.01 | priest.burial.01 }
+    { holy:
+        priest.burial.holy.01
+    - else:
+        priest.burial.01
+        { day >= 2:
+            priest.burial.when.today
+        - else:
+            priest.burial.when.tomorrow
+        }
+    }
     ~ journal("journal.claim.priest.burial")
     -> opts
-* { not buried && not holy && wound } [choice.priest.wound]
+* { not buried && not carried && not holy && wound } [choice.priest.wound]
     jan.priest.wound.01
     priest.wound.01 # gesture:cross
     ~ set_flag("burial_holy")
@@ -83,6 +97,7 @@
 === sedziwoj ===
 # pace:click
 {
+- funeral_now: sedziwoj.funeral.01
 - hour >= 18 || hour < 7: sedziwoj.greet.night.01
 - else: sedziwoj.greet.01
 }
@@ -94,7 +109,7 @@
 // Dorota, brewer and alewife by the Kraków Gate.
 === dorota ===
 # pace:click
-dorota.greet.01
+{ funeral_now: dorota.funeral.01 | dorota.greet.01 }
 + [choice.cast.bye]
     jan.cast.bye.01
     dorota.bye.01
@@ -103,7 +118,7 @@ dorota.greet.01
 // Barbara Rusinowa, goldsmith and guild master.
 === barbara ===
 # pace:click
-barbara.greet.01
+{ funeral_now: barbara.funeral.01 | barbara.greet.01 }
 + [choice.cast.bye]
     jan.cast.bye.01
     barbara.bye.01

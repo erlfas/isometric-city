@@ -129,7 +129,7 @@ export function validSave(d: unknown): d is SaveData {
   if (s.remindedDay !== undefined && !num(s.remindedDay)) return false;
   const ev = s.events;
   if (ev !== undefined && (!ev || typeof ev !== 'object' || !strs(ev.done) || !ev.flagAt || typeof ev.flagAt !== 'object'
-    || !Object.values(ev.flagAt).every(num))) return false;
+    || Array.isArray(ev.flagAt) || !Object.values(ev.flagAt).every(num))) return false;
   if (s.cast !== undefined && (!s.cast || typeof s.cast !== 'object' || !Object.values(s.cast).every(str))) return false;
   try { JSON.parse(st.ink); } catch { return false; }
   return true;
@@ -249,6 +249,8 @@ export function applySave(d: SaveDeps, s: SaveData): void {
   d.cast.matches(s.cast);
   d.events.restore(s.events, s.clock);
   sim.restoreClock(s.clock, s.hour);
+  // (who has not set off yet leaves by the walk from where the clock seated him)
+  d.events.refreshLeave();
   if (s.jan.inside && s.jan.bed) sim.restInBed(id, true);
   // the gates by the clock, then the wickets open in the save
   d.gates.update();

@@ -247,12 +247,13 @@ export class Soundscape {
   }
 
   /** A knell on the parish's great bell (the story's events, src/game/events.ts): `strokes`
-   *  slow strokes, the funeral's or the council's call. */
-  public knell(strokes: number): void {
+   *  slow strokes, the funeral's or the council's call; `delay` s from now (after the hour's
+   *  peal, which rings at the same sim minute: tollHour's is about 14 s). */
+  public knell(strokes: number, delay = 0): void {
     const ctx = this.ctx;
     if (!ctx || !this.bells || ctx.state !== 'running') return;
     void this.bells.then((b) => {
-      const t0 = ctx.currentTime + 0.1;
+      const t0 = ctx.currentTime + 0.1 + delay;
       for (let i = 0; i < strokes; i++) this.strike(b.tenor, this.parish, t0 + i * 4.2 + rand(-0.05, 0.05), 0.9);
       this.duck(t0 + strokes * 4.2 + 3);
     });

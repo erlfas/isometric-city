@@ -4,7 +4,10 @@
 //
 // group: guard | merchant | clergy | craft | baker | brewer | butcher | labour | stable
 //        (src/game/story.ts ambientGroup)
-// period: morning (5-12) | afternoon (12-17) | evening (17-21) | night (21-5)
+// period: morning (5-12) | afternoon (12-17) | evening (17-21) | night (21-5); or, for someone
+//         taking part in a story event at its place (src/game/events.ts eventPeriod), funeral
+//         (a mourner at the bier or the grave) | council (a councillor in session): only a line
+//         that fits, no rumours, no trade talk.
 // The time-of-day line is one of the shuffle's options; the two numbered lines of each
 // group must read right at any hour.
 //
@@ -12,6 +15,21 @@
 
 === ambient(group, period) ===
 # pace:auto
+{ period == "funeral":
+    {shuffle:
+    - ambient.funeral.01
+    - ambient.funeral.02
+    - ambient.funeral.03
+    }
+    -> END
+}
+{ period == "council":
+    {shuffle:
+    - ambient.council.01
+    - ambient.council.02
+    }
+    -> END
+}
 {
 - group == "guard":
     {shuffle:

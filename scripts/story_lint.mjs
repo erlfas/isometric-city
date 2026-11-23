@@ -211,11 +211,12 @@ const inkSrc = fs.readdirSync(STORY_DIR).filter((n) => n.endsWith('.ink'))
   .map((n) => [n, fs.readFileSync(path.join(STORY_DIR, n), 'utf8').replace(/\/\/.*$/gm, '')]);
 const flagsSet = new Set();
 for (const [, src] of inkSrc) for (const m of src.matchAll(/\bset_flag\(\s*"([^"]+)"\s*\)/g)) flagsSet.add(m[1]);
-// ... and those the game's events set (src/game/events.ts: setFlag('x'), M5)
-{
-  const ev = fs.readFileSync(path.join(ROOT, 'src', 'game', 'events.ts'), 'utf8');
-  for (const m of ev.matchAll(/\bsetFlag\(\s*'([a-z0-9_.]+)'\s*\)/g)) flagsSet.add(m[1]);
-}
+// ... and those the game's events set (src/game/events.ts: setFlag('x'), M5; comments left
+// out, so a flag only named in one does not count). The flags events.ts reads (flagBy('x'),
+// flags.has('x')) are checked below, its clue ids (clueAt('C..')) with case.json.
+const eventsSrc = fs.readFileSync(path.join(ROOT, 'src', 'game', 'events.ts'), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+for (const m of eventsSrc.matchAll(/\bsetFlag\(\s*'([a-z0-9_.]+)'\s*\)/g)) flagsSet.add(m[1]);
 const gameFlag = (f) => /^taken\.[a-z0-9_]+$/.test(f);
 const flagRef = (f, where) => {
   if (typeof f !== 'string' || !f) { bad(`${where}: a flag must be a name`); return; }
@@ -225,6 +226,7 @@ const flagRef = (f, where) => {
 for (const [n, src] of inkSrc) {
   for (const m of src.matchAll(/\bhas_flag\(\s*"([^"]+)"\s*\)/g)) flagRef(m[1], `ink ${n}: has_flag`);
 }
+for (const m of eventsSrc.matchAll(/\b(?:flagBy|flags\.has)\(\s*'([^']+)'/g)) flagRef(m[1], 'events.ts: reads flag');
 for (const it of itemsData.items ?? []) {
   if (!it || !ITEM_ID.test(it.id ?? '')) { bad(`items.json: bad item id ${JSON.stringify(it?.id)}`); continue; }
   if (itemIds.has(it.id)) bad(`items.json: duplicate item ${it.id}`);
@@ -335,8 +337,9 @@ for (const n of glbNodes) {
     if (![p.x, p.z, p.r].every(Number.isFinite)) bad(`case.json: place ${p.id}: x, z, r must be numbers`);
   }
   for (const [n, src] of inkSrc) {
-    for (const m of src.matchAll(/\badd_clue\(\s*"([^"]+)"\s*\)/g)) if (!clueIds.has(m[1])) bad(`ink ${n}: add_clue("${m[1]}") is not a clue of case.json`);
+    for (const m of src.matchAll(/\b(add_clue|has_clue)\(\s*"([^"]+)"\s*\)/g)) if (!clueIds.has(m[2])) bad(`ink ${n}: ${m[1]}("${m[2]}") is not a clue of case.json`);
   }
+  for (const m of eventsSrc.matchAll(/\bclueAt\(\s*'([^']+)'\s*\)/g)) if (!clueIds.has(m[1])) bad(`events.ts: clueAt('${m[1]}') is not a clue of case.json`);
 }
 
 // ---------------------------------------------------------------- the game's own text

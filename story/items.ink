@@ -63,6 +63,7 @@ VAR shown = ""
     jan.examine.body.03
 - target == "grave_holy": jan.examine.grave.holy.01
 - target == "grave_wall": jan.examine.grave.wall.01
+- target == "churchyard": jan.examine.churchyard.01
 - else: jan.examine.default.01
 }
 -> DONE

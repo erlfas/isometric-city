@@ -107,8 +107,10 @@ async function bootstrap() {
   // Nor the ironworks bog's pools.
   for (const g of plan.grounds ?? []) if (g.kind === 'pool') river.push(g.points);
   // Quarry benches and ramps are walked on (ground-patches.ts): cliffs block, feet follow them.
-  // Items lying about are not walls (and go away when picked up): left out of the grid.
-  const itemPlacements = new Set(itemsData.hotspots.filter((h) => h.kind === 'item').flatMap((h) => hotspotPlaced.get(h.id) ?? []));
+  // Items lying about are not walls (and go away when picked up): left out of the grid; so are
+  // the story's hotspots shown or hidden by a flag (the bier, the graves: no wall once gone).
+  const itemPlacements = new Set(itemsData.hotspots.filter((h) => h.kind === 'item' || h.if || h.unless
+    || (h.models ?? []).some((m) => m.if || m.unless)).flatMap((h) => hotspotPlaced.get(h.id) ?? []));
   const navPlaced = placed.filter((_p, i) => !itemPlacements.has(i));
   const nav = new NavGrid(-350, -275, 350, 275, navPlaced, [...buildings.seeds(), { x: -15.5, z: -25.5 }], river,
     bridgeOpenings(plan.river), new GroundPatches(placed));
@@ -287,8 +289,10 @@ async function bootstrap() {
 
   // The story's events (M5, src/game/events.ts): the funeral, Kesselhut's visit and his call at
   // the friary, Bartosz at the tavern, the council; the cast taken out of their days for them.
-  const events = new StoryEvents({ sim, renderer: threeRenderer, audio, player, conversation, story, cast });
+  const events = new StoryEvents({ sim, renderer: threeRenderer, audio, player, conversation, story, cast, items: itemsData });
   events.onToast = say;
+  // a mourner or a councillor at the event speaks of it, not of his trade (ambient.ink)
+  conversation.eventPeriod = (c) => events.eventPeriod(c);
   events.busy = () => items.satchelOpen || items.busy || journalPlay.open || sleep.busy || !!title?.open || riding.mounted;
   events.clueClock = (id) => {
     const e = journal.clues.find((c) => c.id === id);
