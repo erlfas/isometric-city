@@ -150,6 +150,20 @@ def build(kit):
     add_box(bm, 0.25, -0.075, 0.73, 0.045, 0.17, 0.22, mat_idx=kit.mat("book", "#6a2a22", roughness=0.7))
     add_box(bm, 0.25, -0.07, 0.73, 0.047, 0.15, 0.2, mat_idx=kit.mat("pages", "#e4dcc4", roughness=0.9))
 
+    # Black cappa (the Dominican's cloak) over the white habit: shoulders to mid-shin, open down
+    # the front (the habit shows in a strip), the arms out through its sides. Weight 0: worn only
+    # where a look asks for it (the story's Brother Wincenty, RPG M5).
+    kit.option("cappa", "no", 1, 1)
+    kit.option("cappa", "yes", 0, 0)
+    bm = kit.bm("body", "cappa:yes")
+    cap, hab = kit.mat("cappa", "#1c1a1b", roughness=0.9), kit.mat("slot:habit")
+    add_tube(bm, [((0, 0.012, 0.30), 0.30, 0.29), ((0, 0.01, 0.62), 0.27, 0.24), ((0, 0.006, 0.97), 0.235, 0.195),
+                  ((0, 0.01, 1.17), 0.318, 0.218), ((0, 0.01, 1.30), 0.308, 0.208), ((0, 0.006, 1.40), 0.292, 0.192),
+                  ((0, 0.006, 1.458), 0.182, 0.138), ((0, 0.006, 1.495), 0.092, 0.084)], segs=12, mat_idx=cap,
+             cap0=False, cap1=False)
+    add_panel(bm, 0.30, 0.97, 0.13, 0.09, -0.296, -0.198, 0.008, hab)
+    add_panel(bm, 0.97, 1.36, 0.09, 0.12, -0.198, -0.212, 0.008, hab)
+
     # Rosary hanging from the cincture on the left (optional).
     kit.option("rosary", "yes", 2, 2)
     kit.option("rosary", "no", 1, 1)

@@ -140,6 +140,20 @@ def build(kit):
         add_box(bm, 0.28 + dx, -0.072, 0.715, 0.007, 0.168, 0.222, mat_idx=cover)
     add_box(bm, 0.28, 0.009, 0.715, 0.039, 0.008, 0.222, mat_idx=cover)
 
+    # Iron-shod walking staff in the left fist (the story's Kesselhut only, RPG M5: weight 0, so
+    # never drawn at random; clue C11 is its ferrule). Leaning a little forward of the fist,
+    # clear of the skirt's hem; iron ferrule at the foot, iron cap at the head.
+    kit.option("staff", "no", 1, 1)
+    kit.option("staff", "yes", 0, 0)
+    bm = kit.bm("arm_L", "staff:yes")
+    wd, ir = kit.mat("wood_dark"), kit.mat("iron_dark")
+    hand = Vector((0.285, -0.09, 0.83))
+    d = Vector((-0.05, 0.06, 1.0)).normalized()          # up the staff
+    foot, head = hand - d * 0.83, hand + d * 0.6
+    add_tube(bm, [(tuple(foot + d * 0.09), 0.014, 0.014), (tuple(head - d * 0.04), 0.013, 0.013)], segs=6, mat_idx=wd)
+    add_tube(bm, [(tuple(foot), 0.011, 0.011), (tuple(foot + d * 0.1), 0.017, 0.017)], segs=6, mat_idx=ir, smooth=False)
+    add_tube(bm, [(tuple(head - d * 0.05), 0.018, 0.018), (tuple(head), 0.02, 0.02)], segs=6, mat_idx=ir, smooth=False)
+
     # Chain of office (burgomasters and councillors) over the fur collar.
     kit.option("chain", "yes", 1, 0)
     kit.option("chain", "no", 3, 1)
