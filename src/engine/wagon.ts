@@ -437,6 +437,7 @@ export class Wagon {
     const list: [number, number][] = [];
     sim.citizens.forEach((c, i) => {
       if (c.guildRank !== 'foreign_merchant' || this.away.has(i) || this.called.includes(i) || sim.isCarried(i)) return;
+      if (sim.isReserved(i)) return; // the story's cast, or someone the story has somewhere to be
       if (c.state === 'SLEEPING') return;
       const [x, z] = sim.posOf(i);
       list.push([i, near ? hyp(x - near[0], z - near[1]) : this.rnd()]);

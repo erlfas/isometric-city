@@ -319,7 +319,7 @@ export class StableCrew {
     const taken = new Set(this.jobs.map((j) => j.groom));
     let best = -1, bd = Infinity;
     this.sim.citizens.forEach((c, i) => {
-      if (!LEADERS.includes(c.trade) || taken.has(i) || this.sim.isSummoned(i)) return;
+      if (!LEADERS.includes(c.trade) || taken.has(i) || this.sim.isSummoned(i) || this.sim.isReserved(i)) return;
       const working = c.state === 'WORKING';
       if (!working && !anyShift) return;
       const ph = this.sim.phaseOf(i);

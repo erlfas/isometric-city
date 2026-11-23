@@ -104,6 +104,10 @@ const inWin = (h: number, a: number, b: number) => (a <= b ? h >= a && h < b : h
 /** Hours from day hour h until day hour t (0..24). */
 const until = (h: number, t: number) => wrap(t - h);
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+/** A guard's day: the day watch (6-18:30, a break at noon) or the night watch (18-6:30). */
+const guardBlocks = (role: 'guard_day' | 'guard_night'): Block[] => role === 'guard_day'
+  ? [{ a: 6, b: 12.25, kind: 'work' }, { a: 12.9, b: 18.5, kind: 'work' }, { a: 21.5, b: 5.5, kind: 'home' }]
+  : [{ a: 18, b: 6.5, kind: 'work' }, { a: 7.5, b: 14.5, kind: 'home' }];
 
 interface Place { id: string; x: number; z: number; name: string }
 
@@ -155,8 +159,7 @@ export class Life {
           { a: COMPLINE, b: 23.4, kind: 'home' }, { a: 23.4, b: 23.9, kind: 'work' }, { a: 23.9, b: 2.6, kind: 'home' },
           { a: 2.6, b: 3.1, kind: 'work' }]
         : role === 'worker' ? [{ a: ws, b: 12, kind: 'work' }, { a: le, b: we, kind: 'work' }, { a: COMPLINE, b: hh.wake, kind: 'home' }]
-        : role === 'guard_day' ? [{ a: 6, b: 12.25, kind: 'work' }, { a: 12.9, b: 18.5, kind: 'work' }, { a: 21.5, b: 5.5, kind: 'home' }]
-        : role === 'guard_night' ? [{ a: 18, b: 6.5, kind: 'work' }, { a: 7.5, b: 14.5, kind: 'home' }]
+        : role === 'guard_day' || role === 'guard_night' ? guardBlocks(role)
         : role === 'clergy' ? [{ a: 5.5, b: 12, kind: 'work' }, { a: 13, b: 20.5, kind: 'work' }, { a: 21, b: 4.9, kind: 'home' }]
         : [{ a: 8.5, b: 12.5, kind: 'work' }, { a: 13.5, b: 18, kind: 'work' }, { a: 21.5, b: 6.5, kind: 'home' }];
       const guard = role === 'guard_day' || role === 'guard_night';
@@ -171,15 +174,15 @@ export class Life {
   }
 
   /** The story's cast (src/game/cast.ts): a guard's watch fixed (day or night, at a gate or on
-   *  the wall) instead of the one drawn for him. Before the town is seated. */
-  setWatch(i: number, role: 'guard_day' | 'guard_night', gate: string | null): void {
+   *  the wall) instead of the one drawn for him. Before the town is seated. False if i is no
+   *  guard (nothing changed). */
+  setWatch(i: number, role: 'guard_day' | 'guard_night', gate: string | null): boolean {
     const m = this.minds[i];
-    if (!m || (m.role !== 'guard_day' && m.role !== 'guard_night')) return;
+    if (!m || (m.role !== 'guard_day' && m.role !== 'guard_night')) return false;
     m.role = role;
     m.gate = gate;
-    m.blocks = role === 'guard_day'
-      ? [{ a: 6, b: 12.25, kind: 'work' }, { a: 12.9, b: 18.5, kind: 'work' }, { a: 21.5, b: 5.5, kind: 'home' }]
-      : [{ a: 18, b: 6.5, kind: 'work' }, { a: 7.5, b: 14.5, kind: 'home' }];
+    m.blocks = guardBlocks(role);
+    return true;
   }
 
   private groomN = 0;

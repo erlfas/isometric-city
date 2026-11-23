@@ -2402,6 +2402,13 @@ export class SimulationEngine {
   /** Called somewhere (summon) and not let go yet: the wagon's, a groom's errand, the story's. */
   public isSummoned(i: number): boolean { return this.summoned.has(i); }
 
+  /** The story's cast (src/game/cast.ts fills it): never called away by the town itself (the
+   *  wagon's travellers, the stable's errands, the opening's warden). */
+  public readonly reserved = new Set<number>();
+  /** Not to be called away by the town: the story's cast, or someone the story has somewhere
+   *  to be now (an override). */
+  public isReserved(i: number): boolean { return this.reserved.has(i) || this.overrides.has(i); }
+
   // ---------------------------------------------------------------- story overrides (RPG M5)
 
   /**
@@ -2413,24 +2420,27 @@ export class SimulationEngine {
    * A clock jump (setTime, a save loaded) seats it at the override's place, not its day's.
    * Calling it again with the same place and state only moves `until`.
    */
-  public override(i: number, location: string, state: string, task: string, until: number, due = Infinity): void {
+  public override(i: number, location: string, state: string, task: string, until: number): Readonly<Activity> | null {
     const ag = this.agents[i];
-    if (!ag || ag.c.controlled) return;
+    if (!ag || ag.c.controlled) return null;
     const cur = this.overrides.get(i);
-    if (cur && cur.location === location && cur.state === state) { cur.until = until; cur.task = task; return; }
-    const act: Activity = { kind: 'travel', state, location, task, until, due, fixed: true };
+    if (cur && cur.location === location && cur.state === state) { cur.until = until; cur.task = task; return cur; }
+    const act: Activity = { kind: 'travel', state, location, task, until, due: Infinity, fixed: true };
     this.overrides.set(i, act);
     this.endChat(i);
-    if (ag.phase === Phase.CARRIED || this.summoned.has(i)) return; // taken up after
+    if (ag.phase === Phase.CARRIED || this.summoned.has(i)) return act; // taken up after
     if (ag.act && (ag.act.kind === 'bread' || ag.act.kind === 'water') && !this.life.minds[i].carrying) this.life.release(i);
     ag.act = act;
     this.begin(i, act);
+    return act;
   }
 
-  /** The override ended (the event is over): back to its day now. */
-  public clearOverride(i: number): void {
+  /** The override ended (the event is over): back to its day now. With `own` (what `override`
+   *  returned), only if that is still its override: an event that took the citizen over since
+   *  keeps it (the council's end must not wipe Kesselhut's visit). */
+  public clearOverride(i: number, own?: Readonly<Activity> | null): void {
     const act = this.overrides.get(i);
-    if (!act) return;
+    if (!act || (own !== undefined && own !== act)) return;
     this.overrides.delete(i);
     const ag = this.agents[i];
     if (ag.act === act) { ag.act = null; ag.nextThink = this.clock; }

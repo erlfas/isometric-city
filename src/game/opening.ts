@@ -72,12 +72,14 @@ export class Opening {
   /** The day warden of the Kraków Gate: cast and named (before the first frame). */
   castWarden(): Citizen | null {
     const sim = this.sim, minds = sim.life.minds;
-    let k = sim.citizens.findIndex((_c, i) => minds[i]?.role === 'guard_day' && minds[i]?.gate === 'gate_krakow');
+    // (never one of the story's cast, M5: they are someone else already)
+    const free = (c: Citizen) => !this.story.cast.has(c.id);
+    let k = sim.citizens.findIndex((c, i) => free(c) && minds[i]?.role === 'guard_day' && minds[i]?.gate === 'gate_krakow');
     if (k < 0) {
       // any day guard, the nearest the gate
       let best = Infinity;
       sim.citizens.forEach((c, i) => {
-        if (minds[i]?.role !== 'guard_day') return;
+        if (minds[i]?.role !== 'guard_day' || !free(c)) return;
         const d = Math.hypot((c.currentX ?? 0) + 160, (c.currentZ ?? 0) + 80);
         if (d < best) { best = d; k = i; }
       });
@@ -87,6 +89,7 @@ export class Opening {
     const name = this.lines.speaker('watch_day')?.name;
     if (name) w.name = name;
     this.story.cast.set(w.id, 'watch_day');
+    sim.reserved.add(k);
     this.warden = w;
     this.wardenIdx = k;
     return w;
