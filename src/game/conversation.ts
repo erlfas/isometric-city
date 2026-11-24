@@ -330,8 +330,18 @@ export class Conversation {
 
   /** Name and trade (and portrait) of whoever speaks; returns the name. */
   private showSpeaker(who: 'jan' | 'other', speakerId: string): string {
-    const c = who === 'jan' ? this.player.jan : this.partner!;
     const sp = this.lines.speaker(speakerId);
+    // another of the story's cast speaking in this conversation (the council's verdict): their
+    // own portrait, once one has been drawn
+    let c = who === 'jan' ? this.player.jan : this.partner!;
+    if (who === 'other' && sp && !sp.ambient && this.story.cast.get(c.id) !== speakerId) {
+      for (const [id, s] of this.story.cast) {
+        if (s !== speakerId) continue;
+        const o = this.sim.citizens[this.sim.indexOf(id)];
+        if (o) { this.portraits.request(o); if (this.portraits.get(o)) c = o; }
+        break;
+      }
+    }
     const ambient = !sp || sp.ambient;
     const name = ambient ? c.name : sp.name;
     const trade = ambient ? tradeLabel(c) : sp.trade;
@@ -416,6 +426,11 @@ export class Conversation {
         if (typeof pick === 'object') {
           this.story.setShown(item);
           this.story.choose(pick.show);
+        } else if (who && this.story.hasKnot(`${this.knot}_opts`)) {
+          // A story speaker with a choice hub (M6): the reaction runs in the conversation's own
+          // flow (it may offer choices of its own, a promise, a question) and goes back to the
+          // hub (items.ink show_hub), so what the item changed shows in the choices at once.
+          this.story.begin('show_hub', [who, ambientGroup(c), item]);
         } else {
           this.aside = this.story.aside('show_aside', [who, ambientGroup(c), item]);
           this.inAside = true;

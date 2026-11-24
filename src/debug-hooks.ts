@@ -122,6 +122,9 @@ export interface GameDebug {
   /** Use an item (default: the one in hand) on a hotspot id, a citizen id or a story speaker id. */
   useOn(target: string, itemId?: string): boolean;
   combine(a: string, b: string): boolean;
+  /** The accusation's ending (M6): its name once Ink called ending(), the end card and its
+   *  button, whether the slot keeps the game from before the accusation, who / how / why. */
+  ending(): { name: string | null; card: boolean; button: { x: number; y: number } | null; kept: boolean; accused: string[] };
   /** In a conversation's "Show him something...": show this item (null: back). */
   showItem(itemId: string | null): void;
   /** Put an item in the satchel (debug). */

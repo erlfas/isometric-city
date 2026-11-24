@@ -275,7 +275,10 @@ for (const h of itemsData.hotspots ?? []) {
     if (m.if !== undefined) flagRef(m.if, `${where} model ${m.model}.if`);
     if (m.unless !== undefined) flagRef(m.unless, `${where} model ${m.model}.unless`);
   }
-  const models = h.models?.length ? h.models.map((m) => m.model) : [h.model ?? `item_${h.item}`];
+  // a marker (M6) has no model: a fixed place on what the town draws, picked within `radius`
+  if (h.marker !== undefined && (h.marker !== true || h.kind !== 'fixed' || h.model || h.models)) bad(`${where}: marker is true, on a fixed hotspot without models`);
+  if (h.radius !== undefined && !Number.isFinite(h.radius)) bad(`${where}: radius must be a number`);
+  const models = h.marker ? [] : h.models?.length ? h.models.map((m) => m.model) : [h.model ?? `item_${h.item}`];
   for (const m of models) {
     modelsUsed.add(m);
     if (!glbNodes.has(m)) bad(`${where}: model ${m} is not a node of items.glb`);
@@ -340,6 +343,38 @@ for (const n of glbNodes) {
     for (const m of src.matchAll(/\b(add_clue|has_clue)\(\s*"([^"]+)"\s*\)/g)) if (!clueIds.has(m[2])) bad(`ink ${n}: ${m[1]}("${m[2]}") is not a clue of case.json`);
   }
   for (const m of eventsSrc.matchAll(/\bclueAt\(\s*'([^']+)'\s*\)/g)) if (!clueIds.has(m[1])) bad(`events.ts: clueAt('${m[1]}') is not a clue of case.json`);
+}
+
+// ---------------------------------------------------------------- the story (M6)
+// docs/rpg_plan.md section 4:
+//   - each of the case's cast (a speaker with a `<knot>_opts` hub) has a reaction to every key
+//     item (I2, I3, I7, I8, I10, I11, I12): `item == "<id>"` in its `<knot>_show(item)` knot, and
+//     show_hub sends that speaker there;
+//   - the three endings exist and each calls ending("<name>") (their knots are reached from the
+//     council: the reachability check above).
+{
+  const KEY_ITEMS = ['I2', 'I3', 'I7', 'I8', 'I10', 'I11', 'I12'];
+  const all = inkSrc.map(([, s]) => s).join('\n');
+  const knotText = (name) => {
+    const m = all.match(new RegExp(`^===\\s*${name}\\b[^\\n]*$`, 'm'));
+    if (!m) return null;
+    const rest = all.slice(m.index + m[0].length);
+    const next = rest.search(/^===/m);
+    return next < 0 ? rest : rest.slice(0, next);
+  };
+  const hub = knotText('show_hub') ?? '';
+  for (const s of speakers) {
+    if (!s.knot || !knotText(`${s.knot}_opts`)) continue;
+    const show = knotText(`${s.knot}_show`);
+    if (!show) { bad(`ink: ${s.knot} has a hub but no ${s.knot}_show(item) knot`); continue; }
+    if (!hub.includes(`"${s.id}": -> ${s.knot}_show(item)`)) bad(`ink: show_hub does not send "${s.id}" to ${s.knot}_show`);
+    for (const it of KEY_ITEMS) if (!show.includes(`item == "${it}"`)) bad(`ink: ${s.knot}_show has no reaction to key item ${it}`);
+  }
+  for (const e of ['justice', 'word', 'wrong']) {
+    const k = knotText(`end_${e}`);
+    if (!k) bad(`ink: ending knot end_${e} is missing`);
+    else if (!k.includes(`ending("${e}")`)) bad(`ink: end_${e} does not call ending("${e}")`);
+  }
 }
 
 // ---------------------------------------------------------------- the game's own text

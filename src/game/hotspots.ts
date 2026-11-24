@@ -77,7 +77,8 @@ export class Hotspots {
       if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(...def.at), new THREE.Vector3(0.2, 0.2, 0.2));
       const h: Hotspot = {
         def, id: def.id, kind: def.kind, item: def.item ?? null, placements,
-        centre: box.getCenter(new THREE.Vector3()), radius: Math.max(0.12, box.getSize(new THREE.Vector3()).length() * 0.5),
+        centre: box.getCenter(new THREE.Vector3()),
+        radius: def.marker ? def.radius ?? 0.6 : Math.max(0.12, box.getSize(new THREE.Vector3()).length() * 0.5),
         takenFlag: `taken.${def.id}`,
       };
       this.list.push(h);
@@ -112,6 +113,7 @@ export class Hotspots {
   /** There to be seen and used now: not taken, its flags right. */
   active(h: Hotspot): boolean {
     if (!this.on(h)) return false;
+    if (h.def.marker) return true; // a place on the town's own geometry
     for (const p of h.placements) if (p.i >= 0 && this.modelOn(p)) return true;
     return false;
   }

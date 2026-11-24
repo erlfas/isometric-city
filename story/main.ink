@@ -28,7 +28,14 @@ INCLUDE watch_day.ink
 INCLUDE stablemaster.ink
 INCLUDE wojt.ink
 INCLUDE kesselhut.ink
-INCLUDE cast.ink
+INCLUDE bartosz.ink
+INCLUDE agnieszka.ink
+INCLUDE wincenty.ink
+INCLUDE priest.ink
+INCLUDE sedziwoj.ink
+INCLUDE dorota.ink
+INCLUDE barbara.ink
+INCLUDE council.ink
 INCLUDE ambient.ink
 INCLUDE items.ink
 

@@ -114,7 +114,25 @@ export class GameStory {
     s.BindExternalFunction('gesture', (name: string) => { this.onGesture?.(name); }, false);
     s.BindExternalFunction('horse', (what: string) => { this.onHorse?.(what); }, false);
     s.BindExternalFunction('journal', (line: string) => { this.onNote?.(line); }, false);
+    s.BindExternalFunction('near', (who: string) => this.near?.(who) ?? false, true);
+    s.BindExternalFunction('ending', (name: string) => {
+      if (!this.ending) { this.ending = name; this.onEnding?.(name); }
+    }, false);
     this.story = s;
+  }
+
+  /** Ink `near(who)`: is that story speaker's citizen within sight of Jan (main.ts: NEAR_M)?
+   *  The mill's grain bin is searched only while the miller is away (M6). */
+  near: ((speaker: string) => boolean) | null = null;
+  /** Ink `ending(name)`: the accusation's verdict (M6: justice | word | wrong). Set once; the
+   *  game shows the end card when the conversation closes (main.ts). Not saved: a game is
+   *  never saved after its ending (the slot keeps the save from before the accusation). */
+  ending: string | null = null;
+  onEnding: ((name: string) => void) | null = null;
+
+  /** Is there a knot of this name (a speaker's choice hub, `<knot>_opts`)? */
+  hasKnot(name: string): boolean {
+    return this.story.KnotContainerWithName(name) !== null;
   }
 
   /** Ink `journal(line)`: what the person Jan talks to claimed, for the journal's People page. */

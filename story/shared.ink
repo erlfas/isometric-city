@@ -31,6 +31,8 @@ EXTERNAL gesture(name)
 EXTERNAL horse(what)
 EXTERNAL journal(line)
 EXTERNAL has_clue(id)
+EXTERNAL near(who)
+EXTERNAL ending(name)
 
 === function give_item(id) ===
 ~ return
@@ -65,6 +67,16 @@ EXTERNAL has_clue(id)
 // Jan notes in his journal what the person he talks to claimed (a line id; the journal's People
 // page, src/game/journal.ts). Noted once per line.
 === function journal(line) ===
+~ return
+
+// Is that story speaker (speakers.json id) about, within sight of Jan? (M6: the mill's grain
+// bin is searched only while the miller is away.)
+=== function near(who) ===
+~ return true
+
+// The accusation's verdict (M6): "justice", "word" (the councillor's word) or "wrong" (the
+// wrong man). The game shows the end card when the conversation closes, then the title.
+=== function ending(name) ===
 ~ return
 
 // The standing "Show him something..." option with nothing in the satchel (otherwise the

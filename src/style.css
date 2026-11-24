@@ -1635,3 +1635,9 @@ body.in-sleep .satchel-btn, body.in-sleep .journal-btn { display: none !importan
   .jr-tab { min-height: 44px; }
   .jr-close { width: 44px; height: 44px; }
 }
+/* The end card (RPG M6, src/game/ui/end-card.ts): over the title screen's look. */
+.end-card { z-index: 300; animation: ec-in 1.6s ease both; background: radial-gradient(ellipse at 50% 45%, rgba(18, 14, 10, 0.55) 0%, rgba(10, 8, 6, 0.92) 75%); }
+body.in-ending .journal-btn, body.in-ending .satchel-btn, body.in-ending .jan-toast, body.in-ending .saved-mark { display: none !important; }
+@keyframes ec-in { from { opacity: 0; } to { opacity: 1; } }
+.ec-card { max-width: min(560px, calc(100vw - 32px)); }
+.ec-text { font-family: var(--font-serif); font-size: 17px; line-height: 1.55; color: var(--text-light, #efe3cc); margin: 14px 0 22px; text-align: left; font-variant: normal; text-transform: none; letter-spacing: normal; }

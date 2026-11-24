@@ -62,7 +62,7 @@ import type { ItemsData } from './inventory';
 /** The case's events, and the vigil by the body before the funeral: V1 the priest by day (so he
  *  can be talked to: the Fara has no interior and he would be out of reach in it), V2 Agnieszka
  *  praying by the body at vespers (case section 4). */
-export type EventId = 'E2' | 'E3' | 'E4' | 'E5' | 'E7' | 'V1' | 'V2' | 'W1';
+export type EventId = 'E2' | 'E3' | 'E4' | 'E5' | 'E7' | 'V1' | 'V2' | 'W1' | 'W2' | 'W3';
 
 export interface EventsState {
   done: string[];
@@ -176,6 +176,8 @@ export class StoryEvents {
     bier: { x: 133.3, z: 33.9 }, priest: { x: 133.3, z: 32.3 },
     graveHoly: { x: 149.5, z: -2.0 }, graveWall: { x: 171.5, z: -12.0 },
   };
+  /** W2: where Agnieszka stands in the lodgings' yard and what she faces (from items.json). */
+  private yard: { at: P; face: P } | null = null;
   /** The ghost set this class put on the renderer (talkPair) while Jan watches an event. */
   private watchPair: Citizen[] | null = null;
   /** The camera easing in on an event the first time it is seen (real s left). */
@@ -191,6 +193,9 @@ export class StoryEvents {
     if (b) { this.funeral.bier = { x: b[0], z: b[2] }; this.funeral.priest = { x: b[0], z: b[2] - 1.6 }; }
     if (gh) this.funeral.graveHoly = { x: gh[0], z: gh[2] };
     if (gw) this.funeral.graveWall = { x: gw[0], z: gw[2] };
+    // Agnieszka by day (W2): in the yard, a few steps from its door (story/items.json lodgings_door)
+    const ld = at('lodgings_door');
+    if (ld) this.yard = { at: { x: ld[0] + 1.8, z: ld[2] - 3.4 }, face: { x: ld[0], z: ld[2] } };
     const flagBy = (f: string, t: number) => this.flagAt[f] !== undefined && this.flagAt[f] < t;
     const any = (id: EventId) => { for (const r of this.running.values()) if (r.id === id) return true; return false; };
     this.defs = [
@@ -209,6 +214,10 @@ export class StoryEvents {
       { id: 'E7', call: 14.0, start: 15, end: 16.5, repeat: true, applies: (day) => day >= 3 },
       // (after E2 and E7 in this list: one starting ends W1 in the same sync)
       { id: 'W1', call: 8.2, start: 8.5, end: 18, repeat: true, applies: () => !any('E2') && !any('E7') },
+      // W2 / W3 (M6): Agnieszka in the lodgings' yard and Brother Wincenty at the friary gate by day,
+      // where they can be talked to (both work indoors, out of reach)
+      { id: 'W2', call: 6.8, start: 7, end: 17, repeat: true, applies: () => !any('E2') },
+      { id: 'W3', call: 6.8, start: 7, end: 17, repeat: true, applies: () => !any('E2') },
       { id: 'V1', call: 7.5, start: 8, end: 19, repeat: true,
         applies: () => !this.story.flags.has('e2_buried') && !this.running.has('E2') },
       { id: 'V2', call: 17.2, start: 18, end: 19, repeat: true,
@@ -286,7 +295,7 @@ export class StoryEvents {
     if (!conv.active && !jan.hidden && !this.sim.insideOf(jan)) {
       const jx = jan.currentX ?? 0, jz = jan.currentZ ?? 0;
       for (const r of this.running.values()) {
-        if (r.phase === 'call' || r.id === 'E3' || r.id === 'E5' || r.id === 'W1') continue;
+        if (r.phase === 'call' || r.id === 'E3' || r.id === 'E5' || r.id === 'W1' || r.id === 'W2' || r.id === 'W3') continue;
         const lead = this.leading(r);
         if (!lead.some((c) => Math.hypot((c.currentX ?? 0) - jx, (c.currentZ ?? 0) - jz) < SEE_R)) continue;
         pair = [jan, ...lead];
@@ -400,6 +409,7 @@ export class StoryEvents {
     else if (def.id === 'E5') this.castTavern(r);
     else if (def.id === 'E7') this.castCouncil(r);
     else if (def.id === 'W1') this.castWojt(r);
+    else if (def.id === 'W2' || def.id === 'W3') this.castByDay(r, def.id);
     else this.castVigil(r, def.id === 'V1' ? 'priest' : 'agnieszka');
     this.leaveTimes(r, def);
     this.log.push({ key, what: 'start', clock });
@@ -644,6 +654,24 @@ export class StoryEvents {
     if (m) r.members.push(m);
   }
 
+  /** W2: Agnieszka in the yard of Mikołaj's lodgings (its yard door, where his table and chest are
+   *  brought out: story/items.json lodgings_door); W3: Brother Wincenty before the friary gate. */
+  private castByDay(r: Running, id: 'W2' | 'W3'): void {
+    const who = id === 'W2' ? 'agnieszka' : 'wincenty';
+    const i = this.cast.index(who);
+    if (i < 0) return;
+    let at = { x: 64.2, z: -24.6 }, face = { x: 62.4, z: -21 };
+    if (id === 'W3') {
+      const d = this.sim.buildings.resolve('dominican_monastery')?.doors[0];
+      if (!d) return;
+      at = { x: d.ax + d.nx * 1.4, z: d.az + d.nz * 1.4 };
+      face = { x: d.ax + d.nx * 4, z: d.az + d.nz * 4 };
+    } else if (this.yard) { at = this.yard.at; face = this.yard.face; }
+    const p = this.spots([at])[0];
+    const m = this.member(i, 'lead', this.pt(p), 'WORKING', id === 'W2' ? 'Keeping her master’s house' : 'At the friary gate', face, 'idle');
+    if (m) r.members.push(m);
+  }
+
   /** The vigil by the bier: the priest at its head (by day), Agnieszka beside it (at vespers). */
   private castVigil(r: Running, who: 'priest' | 'agnieszka'): void {
     const i = this.cast.index(who), F = this.funeral, B = F.bier;
@@ -720,7 +748,8 @@ export class StoryEvents {
   }
 
   private gestureFor(r: Running, m: Member): string {
-    if (r.id === 'W1') return 'nod';
+    if (r.id === 'W1' || r.id === 'W2') return 'nod';
+    if (r.id === 'W3') return 'cross';
     if (r.id === 'V1' || r.id === 'V2') return 'cross';
     if (r.id === 'E2') return m.role === 'lead' ? 'cross' : Math.random() < 0.6 ? 'cross' : 'nod';
     if (r.id === 'E4') return m.role === 'lead' ? (Math.random() < 0.5 ? 'point' : 'shrug') : 'turn_away';

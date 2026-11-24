@@ -44,6 +44,7 @@ import { JournalPanel, JOURNAL_TABS } from './game/ui/journal-panel';
 import { AutoSave, LOAD_FAILED_KEY, SaveSlot, applySave, gatherSave, validSave, type SaveData, type SaveDeps } from './game/save';
 import { Sleep } from './game/sleep';
 import { TitleScreen } from './game/ui/title-screen';
+import { EndCard, isEnding } from './game/ui/end-card';
 import { fill } from './game/inventory';
 import { L } from './game/lines';
 import { Cast } from './game/cast';
@@ -159,6 +160,8 @@ async function bootstrap() {
   const yardPost = plan.props?.find((p) => p.id === 'prop_stable_2');
   conversation.places = { town_hall: { x: townHall?.x ?? 0, z: townHall?.z ?? 0 },
     stable_yard: { x: yardPost?.x ?? -250, z: yardPost?.z ?? 116 } };
+  // and the case's named places (story/case.json: the Fara, the friary, the bridge, the mill ...)
+  for (const p of caseData.places) if (!conversation.places[p.id]) conversation.places[p.id] = { x: p.x, z: p.z };
   // The stablemaster lends the horse (story/stablemaster.ink, Ink horse("lend" | "return")).
   const stablemaster = sim.citizens.find((c) => c.trade === 'Stablemaster');
   if (stablemaster) story.cast.set(stablemaster.id, 'stablemaster');
@@ -274,6 +277,8 @@ async function bootstrap() {
     const sp = story.cast.get(c.id);
     if (isStory && sp) journal.meet(sp, c.id);
     if (journalPlay.open) journalPlay.close();
+    // the council in session: the game as it is now is what an ending leaves in the slot
+    if (sp === 'wojt' && story.variable('council_now') && autosave.enabled && !story.ending) beforeAccusation = gatherSave(saveDeps);
   };
 
   // Sleep (M4, src/game/sleep.ts): his bed skips to matins, then the game saves.
@@ -319,7 +324,36 @@ async function bootstrap() {
   autosave.onFailed = () => sayHint('ui.save.failed');
   autosave.onOtherTab = () => sayHint('ui.save.othertab');
   sleep.afterSkip = () => { autosave.now('sleep', true); };
-  conversation.onClosed = () => autosave.request('conversation');
+  conversation.onClosed = () => {
+    autosave.request('conversation');
+    if (story.ending && !endCard) showEnding();
+  };
+
+  // The endings (M6, story/council.ink): Ink `ending(name)` during the council's verdict. From
+  // then the game is never saved again: the slot keeps the game as it was when the council's
+  // conversation opened (before the accusation), so Continue goes back to the session. When the
+  // conversation closes, the end card; its button goes back to the title.
+  let beforeAccusation: SaveData | null = null;
+  let endCard: EndCard | null = null;
+  const NEAR_M = 30;
+  story.near = (sp) => {
+    const c = cast.citizen(sp);
+    return !!c && Math.hypot((c.currentX ?? 0) - player.x, (c.currentZ ?? 0) - player.z) < NEAR_M;
+  };
+  story.onEnding = () => {
+    if (autosave.enabled && beforeAccusation) slot.write(beforeAccusation);
+    autosave.enabled = false;
+  };
+  const showEnding = () => {
+    const name = story.ending ?? '';
+    if (!isEnding(name)) return;
+    endCard = new EndCard(app, name, !!beforeAccusation);
+    document.body.classList.add('in-ending');
+    endCard.onTitle = () => {
+      history.replaceState(null, '', location.pathname + location.search);
+      location.reload();
+    };
+  };
   events.onChange = (key, started) => autosave.request(`${started ? 'event' : 'event end'} ${key}`);
   {
     const was = journal.onChange;
@@ -928,6 +962,8 @@ async function bootstrap() {
         return c ? items.useOnCitizen(c, it) : false;
       },
       combine: (a, b) => items.combine(a, b),
+      ending: () => ({ name: story.ending, card: !!endCard, button: endCard?.button ?? null, kept: !!beforeAccusation,
+        accused: [story.variable('accused'), story.variable('accused_how'), story.variable('accused_why')].map(String) }),
       showItem: (id) => items.pickToShow(id),
       give: (id) => story.give(id),
       teleport: (x, z) => { const ok = sim.placeControlled(player.jan.id, x, z); threeRenderer.recentre(); return ok; },

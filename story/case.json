@@ -33,7 +33,7 @@
     { "id": "stable", "name": "place.stable", "x": -245, "z": 118, "r": 40 },
     { "id": "lodging", "name": "place.lodging", "x": -235, "z": -120, "r": 14 },
     { "id": "fara", "name": "place.fara", "x": 130, "z": 20, "r": 25 },
-    { "id": "friary", "name": "place.friary", "x": -60, "z": -90, "r": 25 },
+    { "id": "friary", "name": "place.friary", "x": 70, "z": -60, "r": 22 },
     { "id": "bridge", "name": "place.bridge", "x": 96.5, "z": -194.8, "r": 18 },
     { "id": "mill", "name": "place.mill", "x": 128.5, "z": -215.2, "r": 20 },
     { "id": "town", "name": "place.town", "x": 0, "z": 0, "r": 160 },

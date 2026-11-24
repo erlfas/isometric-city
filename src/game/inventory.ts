@@ -43,6 +43,11 @@ export interface HotspotDef {
   if?: string;
   unless?: string;
   withdraw?: number;
+  /** A fixed hotspot with no model of its own (M6): a place on something the town already
+   *  draws (a mill wheel's grate, a mark carved over a door, a stall's bales), `radius` m round
+   *  `at` for picking; never outlined. */
+  marker?: boolean;
+  radius?: number;
 }
 export interface ItemsData { items: ItemDef[]; hotspots: HotspotDef[] }
 
@@ -55,6 +60,7 @@ export async function loadItems(base = '/story/'): Promise<ItemsData> {
 
 /** The items.glb nodes a hotspot draws, each with the flag it needs or must not have. */
 export function hotspotModels(h: HotspotDef): HotspotModel[] {
+  if (h.marker) return [];
   if (h.models?.length) return h.models;
   return [{ model: h.model ?? `item_${h.item}` }];
 }
