@@ -6274,8 +6274,9 @@ def build_items(mats):
         mats["birch_bark"],         # 20 bright silver (coins)
         mats["dung"],               # 21 dark worn leather
         create_mat("FurnaceClay", (0.34, 0.20, 0.11), roughness=0.9),  # 22 fresh-dug earth (the ironworks' clay)
+        mats["stone_limestone"],    # 23 a headstone
     ]
-    PAPER, WAX, DARK, PLANK, IRON, STEEL, GOLD, LEATHER, CORD, HORN, GLASS, BREAD, SCARLET, LEAD, BEAD, CANDLE, SOOT, STAINED, INK, CLAY, SILVER, OLDLEATHER, EARTH = range(23)
+    PAPER, WAX, DARK, PLANK, IRON, STEEL, GOLD, LEATHER, CORD, HORN, GLASS, BREAD, SCARLET, LEAD, BEAD, CANDLE, SOOT, STAINED, INK, CLAY, SILVER, OLDLEATHER, EARTH, STONE = range(24)
     V = Vector
 
     def ring(bm, c, r, tube, axis=(0, 0, 1), segs=12, mat=IRON):
@@ -6579,7 +6580,7 @@ def build_items(mats):
             add_box(bm, gx, gy, 0.04, 1.8, 0.8, 0.08, mat_idx=EARTH)
             hxp = gx - 0.95
             if kind == "stone":
-                add_box(bm, hxp, gy, 0.32, 0.12, 0.5, 0.64, mat_idx=LEAD)
+                add_box(bm, hxp, gy, 0.32, 0.12, 0.5, 0.64, mat_idx=STONE)  # the town's Limestone batch (items' RiverStone is not the riverside's tinted one)
             else:
                 add_timber_beam(bm, V((hxp, gy, 0.0)), V((hxp + lean, gy, 0.88)), width=0.07, depth=0.07, mat_idx=DARK)
                 add_box(bm, hxp + lean * 0.7, gy, 0.64, 0.06, 0.42, 0.06, mat_idx=DARK)
