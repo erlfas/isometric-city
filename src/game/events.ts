@@ -40,6 +40,8 @@ import type { ItemsData } from './inventory';
  *   sit before the town hall's arcade until 16:30 (`council_now`; the accusation is M6).
  * - W1, the wójt by day (8:30-18, not during the funeral or the council): before the town hall's
  *   arcade, where he can be talked to (the town hall has no interior).
+ * - W2 / W3 (M6), Agnieszka in the yard of Mikołaj's lodgings and Brother Wincenty before the
+ *   friary gate (7-17, not during the funeral): both work indoors, where they cannot be talked to.
  *
  * One citizen can be in two events (Kesselhut leaves the council for E3): the later one's
  * override replaces the earlier's, and an event lets go only of those still on its own

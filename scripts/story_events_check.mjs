@@ -83,7 +83,7 @@ async function clean(g) {
 }
 
 /** The running instance of an event (by id; else the first that is no vigil or the wójt's day). */
-const run = (r, id) => (id ? r.running.find((q) => q.id === id) : r.running.find((q) => !q.id.startsWith('V') && q.id !== 'W1')) ?? null;
+const run = (r, id) => (id ? r.running.find((q) => q.id === id) : r.running.find((q) => !q.id.startsWith('V') && !q.id.startsWith('W'))) ?? null;
 const there = (r) => (r ? r.members.filter((m) => m.there).length : 0);
 
 /** Play a story conversation through, picking a choice id when offered (else the first / bye). */

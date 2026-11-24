@@ -18,7 +18,8 @@
 //   - items (M3): story/items.json against lines.en.json, public/models/items.glb and the Ink,
 //     both ways (see the items section below).
 //   - the case (M4): story/case.json's clues, questions, proof sets and places (see below).
-// Ending checks come with M5-M6.
+//   - the story (M6): each of the case's cast reacts to every key item, the three endings
+//     call ending(); fixed hotspots may be markers (no model).
 //
 // usage: node scripts/story_lint.mjs        (exit code 1 on any problem; runs in pre-commit)
 import fs from 'node:fs';
