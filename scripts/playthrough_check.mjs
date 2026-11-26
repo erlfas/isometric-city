@@ -292,6 +292,108 @@ await scene('wrong', 'day=3&hour=14.5', async () => {
   await endCardHolds('wrong', 'end.wrong.text.bartosz');
   await shot('end_wrong', 2200);
 });
+// ---------------------------------------------------------------- routes (the other clue routes)
+// routes: C13 by murder (C3 + C4 told to Wincenty); the promise to Bartosz broken at the wójt:
+// silent after, talked to and with an item used on him; the hook on the grate (I16), the yard
+// door, the tablet (C2), the chest (C8) and its thread (I9) used on the bales (C9); the groschen
+// spent at Dorota's to the last (I13 gone, no more ale); Sędziwój shown her florin (C10, C11).
+await scene('routes', 'day=1&hour=9', async () => {
+  await look('body');
+  await quiet();
+  await pickUp('spectacles', 'I3');
+  ok((await clues()).includes('C3') && (await clues()).includes('C4'), 'the body and the bridge (C3, C4)');
+  await talk('wincenty');
+  await play(['choice.wincenty.murder']);
+  ok((await satchel()).includes('I11') && (await clues()).includes('C13'), 'told it was murder, Wincenty gives the packet (C13)');
+  // the promise, then broken at the wójt's
+  await talk('bartosz');
+  await play(['choice.bartosz.purse', 'show:I3', 'choice.bartosz.promise']);
+  ok((await I()).flags.includes('promised_bartosz') && (await satchel()).includes('I7'), 'promised silence: the purse');
+  await talk('wojt');
+  await play(['choice.wojt.bartosz']);
+  ok((await I()).flags.includes('broke_promise'), 'told the wójt: the promise broken');
+  await talk('bartosz');
+  let said = await play([]);
+  ok(said.includes('bartosz.broken.01') && !said.includes('bartosz.greet.again.01'), 'Bartosz silent when talked to');
+  const c = await castAt('bartosz');
+  await near(c.x, c.z);
+  ok(await g('__lublin.game.useOn("bartosz", "I3")'), 'the spectacles used on Bartosz');
+  if (await until('__lublin.game.dialogue().state === "open"', 25000) < 0) throw new Error('useOn Bartosz: no conversation');
+  said = await play([]);
+  ok(said.includes('bartosz.broken.01') && !said.some((l) => l.startsWith('bartosz.show.')), `Bartosz silent with an item used on him (${said.join(',')})`);
+  // the lodgings by the fished key
+  await pickUp('hook', 'I15');
+  await useOn('wheel_grate', 'I15');
+  ok((await satchel()).includes('I16') && (await I()).flags.includes('key_fished'), 'the key hooked out of the grate (I16)');
+  await useOn('lodgings_door', 'I16');
+  ok((await I()).flags.includes('lodgings_open'), 'the yard door opened');
+  await pickUp('tablet', 'I6');
+  await g('__lublin.game.examine("I6")');
+  await quiet();
+  ok((await clues()).includes('C2'), 'the wax tablet (C2)');
+  await look('doc_chest');
+  await quiet();
+  ok((await clues()).includes('C8'), 'the document chest (C8)');
+  await pickUp('thread', 'I9');
+  await useOn('bales', 'I9');
+  await quiet();
+  ok((await clues()).includes('C9'), 'the thread on the bales (C9)');
+  // the groschen: picked up at the gate, spent at Dorota's to the last
+  await pickUp('groschen', 'I13');
+  await talk('dorota');
+  await play(['choice.dorota.news', 'choice.dorota.coin', ...Array(11).fill('choice.dorota.ale')], { end: false });
+  const d = await D();
+  ok(!d.choices.some((q) => q.id === 'choice.dorota.ale'), 'no ale after the last grosz');
+  await play(['choice.cast.bye']);
+  ok(!(await satchel()).includes('I13') && (await g('__lublin.game.storyVar("groschen")')) === 0, `the last grosz spent (${await g('__lublin.game.storyVar("groschen")')})`);
+  // Sędziwój at the gate in the evening, shown the florin
+  await g('__lublin.sim.skipTo(19.5)');
+  await page.waitForTimeout(800);
+  const s = await castAt('sedziwoj');
+  await near(s.x, s.z);
+  ok(await g('__lublin.game.useOn("sedziwoj", "I12")'), 'the florin used on Sędziwój');
+  if (await until('__lublin.game.dialogue().state === "open"', 25000) < 0) throw new Error('useOn Sędziwój: no conversation');
+  await play([]);
+  ok((await clues()).includes('C10') && (await clues()).includes('C11'), 'Sędziwój confesses (C10, C11)');
+  await clean('routes');
+});
+
+// routes_bin: the grain bin refused while Bartosz is at the mill, searched while he drinks at
+// Dorota's (E5); the note's wax on the mark over Pod Kotłem's door (C7); then Bartosz accused
+// with Kesselhut's seal laid out: refused.
+await scene('routes_bin', 'day=1&hour=13', async () => {
+  await talk('bartosz');
+  await play(['choice.bartosz.purse']);
+  await look('grain_bin');
+  await quiet();
+  const it = await I();
+  ok(it.said.includes('jan.examine.bin.watched.01') && !it.satchel.includes('I7'), 'the bin not searched with the miller near');
+  await g('__lublin.sim.skipTo(17.75)');
+  if (await until('__lublin.game.story.events().running.some((r) => r.id === "E5")', 20000) < 0) fail('E5 never ran');
+  // (he walks off to the tavern: searched once he is out of sight, 30 m)
+  const bin = await g('__lublin.game.hotspotStand("grain_bin")');
+  for (let k = 0; k < 20; k++) {
+    const b = await castAt('bartosz');
+    if (Math.hypot(b.x - bin.x, b.z - bin.z) > 40) break;
+    await g('__lublin.sim.skipTo((__lublin.game.clock().hour + 0.25) % 24)');
+    await page.waitForTimeout(400);
+  }
+  await look('grain_bin');
+  await quiet();
+  const b = await castAt('bartosz');
+  ok((await satchel()).includes('I7') && (await clues()).includes('C6'), `the purse in the grain bin while he is away (I7, C6; he is at ${b.x}, ${b.z}, ${(await I()).said.slice(-2)})`);
+  await g('__lublin.game.examine("I7")');
+  await quiet();
+  await useOn('kettle_mark', 'I8');
+  await quiet();
+  ok((await clues()).includes('C7'), 'the note\'s wax on the mark over the door (C7)');
+  await toCouncil();
+  const said = await accuse('bartosz', 'pushed', 'theft', 'mixed');
+  ok(said.includes('wojt.accuse.mixed.seal.01') && said.includes('wojt.accuse.refused.01'), 'Kesselhut\'s seal laid against the miller: refused');
+  ok((await g('__lublin.game.ending()')).name === null, 'no ending');
+  await clean('routes_bin');
+});
+
 // ---------------------------------------------------------------- justice
 await scene('justice', 'day=1&hour=9', async () => {
   // the letter: "the one who keeps secrets" (C12)
