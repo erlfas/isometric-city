@@ -133,7 +133,7 @@ async function bootstrap() {
   threeRenderer.snapTo(player.x, player.z, SPAWN_ZOOM, SPAWN_QUADRANT);
   threeRenderer.recentre();
   // Rings on the ground: under Jan, and where he is walking to.
-  const janRing = new GroundRing(threeRenderer.scene, { fill: 0.14, band: [0.66, 0.8], name: 'jan-ring' });
+  const janRing = new GroundRing(threeRenderer.scene, { fill: 0.14, band: [0.66, 0.8], name: 'jan-ring', depth: true });
   const targetRing = new GroundRing(threeRenderer.scene, { fill: 0, band: [0.62, 0.82], name: 'target-ring' });
   updateCompassUI();
   const audio = new Soundscape();
@@ -180,7 +180,7 @@ async function bootstrap() {
   // The postilion can be talked to while the wagon stands (he sits his horse; wagon.ts).
   conversation.carriedTalkable = (c) => sim.indexOf(c.id) === wagon.postilion && Math.abs(wagon.motion()?.v ?? 0) < 0.01;
   // A ring under the person Jan talks to (or walks up to), like his own.
-  const partnerRing = new GroundRing(threeRenderer.scene, { fill: 0.1, band: [0.66, 0.8], name: 'partner-ring' });
+  const partnerRing = new GroundRing(threeRenderer.scene, { fill: 0.1, band: [0.66, 0.8], name: 'partner-ring', depth: true });
   horses.onHoof = (x, z, vel, h) => {
     const own = h === riding.horse && riding.out;
     audio.hoof(x, z, vel, own);
