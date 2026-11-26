@@ -736,6 +736,15 @@ async function bootstrap() {
     requestAnimationFrame(animate);
   }
 
+  const cosmeticFailed = new Set<string>();
+  function cosmetic(name: string, fn: () => void): void {
+    try {
+      fn();
+    } catch (e) {
+      if (!cosmeticFailed.has(name)) { cosmeticFailed.add(name); console.error(`${name} update failed`, e); }
+    }
+  }
+
   function frame(now: number) {
     const dt = Math.min((now - lastTime) / 1000.0, 0.1);
     lastTime = now;
@@ -811,9 +820,11 @@ async function bootstrap() {
       threeRenderer.updateFires(worked);
     }
     threeRenderer.updateSmoke(flues, sim.isPaused ? 0 : dt, sim.simTimeHours);
-    birds.update(sim.isPaused ? 0 : dt, sim.simTimeHours, threeRenderer.camera, view, threeRenderer.zoom);
-    wildlife.update(sim.simTimeHours, sim.citizens, view);
-    horses.update(sim.simTimeHours, view);
+    // Cosmetic systems each in their own try: a throw in one must never stop the render below
+    // (an owl once froze every night at 22:20).
+    cosmetic('birds', () => birds.update(sim.isPaused ? 0 : dt, sim.simTimeHours, threeRenderer.camera, view, threeRenderer.zoom));
+    cosmetic('wildlife', () => wildlife.update(sim.simTimeHours, sim.citizens, view));
+    cosmetic('horses', () => horses.update(sim.simTimeHours, view));
     // Grooms leading horses to and from the paddock, the wagon and the farrier.
     stableCrew.update(sim.simTimeHours, dt);
     threeRenderer.updateSpeechBubbles(dt);

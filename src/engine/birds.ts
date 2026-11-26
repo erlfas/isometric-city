@@ -813,7 +813,8 @@ export class Birds {
 
   /** Fly in to the perch: slow down, flare with quick beats, settle. */
   private approach(b: Bird, dt: number): void {
-    const p = b.perch!;
+    const p = b.perch;
+    if (!p) { b.state = S.HIDDEN; return; }
     const ex = p.x - b.x, ey = p.y - b.y, ez = p.z - b.z;
     const dist = Math.hypot(ex, ey, ez);
     if (dist < 2.2) {
@@ -976,7 +977,9 @@ export class Birds {
     if (b.state === S.PERCH) {
       this.perched(b, dt);
       b.t -= dt;
-      if (b.t <= 0 || !out) { this.owlPerch(b, false); this.takeoff(b); b.state = S.LAND; b.flapping = true; }
+      // take off first (it clears the perch), then pick the next tree: the other order left the
+      // owl approaching a null perch, which threw on every frame from then on (the night froze)
+      if (b.t <= 0 || !out) { this.takeoff(b); this.owlPerch(b, false); b.state = S.LAND; b.flapping = true; }
       return;
     }
     if (b.state === S.LAND || b.state === S.TAKEOFF) {
