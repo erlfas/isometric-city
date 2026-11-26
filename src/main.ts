@@ -1008,6 +1008,7 @@ async function bootstrap() {
         tabScreen: (t) => journalPanel.tabCentre(t),
         button: () => journalPanel.buttonCentre(),
         view: () => journalPlay.view(),
+        write: (ms) => journalPlay.noteDown(ms),
       },
       save: {
         gather: () => gatherSave(saveDeps),

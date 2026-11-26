@@ -640,6 +640,7 @@ export class ThreeIsometricRenderer {
       'char_friar',
       'char_guard',
       'char_merchant',
+      'char_scribe',
       'char_farmer',
       'char_townswoman'
     ];

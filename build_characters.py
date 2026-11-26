@@ -235,6 +235,9 @@ class Kit:
         # {"pick": {group: option}, "dim": factor on every slot colour (soot)}. A forced
         # option may have weight 0 (never chosen at random).
         self.trades = {}
+        # Another kit whose crowd batches draw this one (Jan's char_scribe in char_merchant's):
+        # a kit worn by one citizen would cost a near batch and six far meshes of its own.
+        self.batch_with = None
         self.slot("skin", SKIN)
         self.slot("hair", HAIR)
         self.slot("hair_old", HAIR_OLD)
@@ -651,6 +654,7 @@ def export_kit(kit):
         "slots": kit.slots,
         "anim": kit.anim,
         "trades": kit.trades,
+        **({"batchWith": kit.batch_with} if kit.batch_with else {}),
     })
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     path = os.path.join(OUTPUT_DIR, f"{kit.name}.glb")

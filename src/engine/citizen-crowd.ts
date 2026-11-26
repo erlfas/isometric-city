@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Citizen } from '../types';
 import { WORK_ANIMS, type WorkAnim, type WorkPose } from './work-anims';
 import { applyGesture } from './gestures';
@@ -33,6 +34,10 @@ export const PORTRAIT_LAYER = 30;
  * (the batched path cost 10 ms for the ~1,000 of a whole-city view), and the collapsed
  * triangles of decimated parts are cheap. Far citizens cast no shadow-map shadow; they get
  * a blob shadow. Culling is per citizen (one sphere).
+ *
+ * A kit with `batchWith` (Jan's char_scribe: one wearer) is drawn in its host kit's batch and
+ * far meshes: its pieces follow the host's in the BatchedMesh, its far variants (its base
+ * pieces too) follow the host's in each part's mask. No draw calls of its own.
  */
 
 type Palette = [string, number, string][];
@@ -45,6 +50,8 @@ interface KitMeta {
    *  lower-case trade substring -> forced variant options, slot colour factor (soot), the
    *  work loop played instead of anim.work, and a height factor (the stable's hay boy). */
   trades?: Record<string, { pick?: Record<string, string>; dim?: number; anim?: string; scale?: number }>;
+  /** Kit whose batches draw this one (kit.batch_with: Jan's char_scribe in char_merchant's). */
+  batchWith?: string;
 }
 
 /** The kit.trades entry for this citizen's trade (first key the trade contains), or null. */
@@ -197,7 +204,9 @@ const _parts = PARTS.map(() => new THREE.Matrix4());
 const _frustum = new THREE.Frustum();
 const _viewProj = new THREE.Matrix4();
 const _sphere = new THREE.Sphere(new THREE.Vector3(), CULL_RADIUS);
-const _pose: WorkPose = { armL: 0, armR: 0, headPitch: 0, headYaw: 0, lean: 0, legL: 0, legR: 0, bob: 0 };
+const _pose: WorkPose = { armL: 0, armR: 0, headPitch: 0, headYaw: 0, lean: 0, legL: 0, legR: 0, bob: 0, armYawL: 0, armYawR: 0 };
+/** Shoulder x (model space) the arms turn in about (armYaw): the kits' shoulder caps. */
+const SHOULDER_X = 0.2;
 const _row = new THREE.Color();
 const _blob = new THREE.Matrix4();
 const _pitch = new Float64Array(PARTS.length);
@@ -210,6 +219,16 @@ function pivotRotation(out: THREE.Matrix4, py: number, pz: number, pitch: number
   e[12] = -(e[4] * py + e[8] * pz);
   e[13] = py - (e[5] * py + e[9] * pz);
   e[14] = pz - (e[6] * py + e[10] * pz);
+}
+
+/** As pivotRotation, about the point (px, py, pz): an arm turned in at its shoulder. */
+function shoulderRotation(out: THREE.Matrix4, px: number, py: number, pz: number, pitch: number, yaw: number): void {
+  _e.set(pitch, yaw, 0, 'YXZ');
+  out.makeRotationFromEuler(_e);
+  const e = out.elements;
+  e[12] = px - (e[0] * px + e[4] * py + e[8] * pz);
+  e[13] = py - (e[1] * px + e[5] * py + e[9] * pz);
+  e[14] = pz - (e[2] * px + e[6] * py + e[10] * pz);
 }
 
 // --- shaders ------------------------------------------------------------------------
@@ -444,7 +463,7 @@ export class CitizenCrowd {
   }
 
   private build(citizens: Citizen[], archetypeOf: (c: Citizen) => string): void {
-    for (const k of this.kits.values()) {
+    for (const k of new Set(this.kits.values())) { // a group's kits share one
       this.scene.remove(k.mesh);
       k.mesh.dispose();
     }
@@ -479,12 +498,27 @@ export class CitizenCrowd {
       members.set(arch, (members.get(arch) ?? 0) + 1);
     });
 
-    // Near: one BatchedMesh per kit.
-    for (const [arch, instances] of sizes) {
-      let verts = 0, idx = 0;
-      for (const pc of arch.pieces) {
-        verts += pc.geometry.attributes.position.count;
-        idx += pc.geometry.index!.count;
+    // A kit drawn in another's batches (meta batchWith: Jan's char_scribe in char_merchant's)
+    // shares its near batch and far meshes: a kit worn by one citizen would cost a near batch
+    // and six far meshes of draw calls. Group = the host kit first, then its guests.
+    const groups = new Map<Archetype, Archetype[]>();
+    for (const arch of members.keys()) {
+      const host = this.archetypes.get(arch.meta?.batchWith ?? '') ?? arch;
+      let list = groups.get(host);
+      if (!list) groups.set(host, (list = []));
+      if (arch === host) list.unshift(arch); else list.push(arch);
+    }
+    const pieceBase = new Map<Archetype, number>();
+
+    // Near: one BatchedMesh per kit (or group).
+    for (const archs of groups.values()) {
+      let verts = 0, idx = 0, instances = 0;
+      for (const a of archs) {
+        instances += sizes.get(a) ?? 0;
+        for (const pc of a.pieces) {
+          verts += pc.geometry.attributes.position.count;
+          idx += pc.geometry.index!.count;
+        }
       }
       const mesh = new THREE.BatchedMesh(Math.min(instances, POOL_START), verts, idx, this.nearMaterial);
       mesh.perObjectFrustumCulled = false; // culled per citizen in update()
@@ -492,24 +526,57 @@ export class CitizenCrowd {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
-      mesh.name = arch.name;
+      mesh.name = archs.map((a) => a.name).join('+');
       mesh.layers.enable(PORTRAIT_LAYER);
-      for (const pc of arch.pieces) mesh.addGeometry(pc.geometry);
+      const tris: number[] = [];
+      for (const a of archs) {
+        pieceBase.set(a, tris.length); // geometry ids are given in order
+        for (const pc of a.pieces) {
+          mesh.addGeometry(pc.geometry);
+          tris.push(pc.geometry.index!.count / 3);
+        }
+      }
       this.scene.add(mesh);
       // One pooled instance from the start: three creates a batch's colour texture on the
       // first setColorAt, and the near shader (row from the instance colour) needs it to compile.
       const first = mesh.addInstance(0);
       mesh.setColorAt(first, _row.setRGB(0, 0, 0));
       mesh.setVisibleAt(first, false);
-      this.kits.set(arch, { mesh, tris: arch.pieces.map((pc) => pc.geometry.index!.count / 3), free: [first], cap: instances });
+      const batch: KitBatch = { mesh, tris, free: [first], cap: instances };
+      for (const a of archs) this.kits.set(a, batch);
     }
 
     // Far: one InstancedMesh per (kit, part), sized for every citizen of the kit.
+    // In a group each kit's variants follow the one before, and a guest's base pieces become
+    // variants too (worn only by that kit's citizens).
     const farOf = new Map<Archetype, number[]>(); // per PartIdx
-    for (const [arch, n] of members) {
-      const idx = PARTS.map(() => -1);
-      for (const fs of arch.far) {
-        const geometry = fs.geometry.clone();
+    const farVariants: { arch: Archetype; conds: [string, string][] }[][] = []; // per far batch
+    for (const archs of groups.values()) {
+      const n = archs.reduce((sum, a) => sum + (members.get(a) ?? 0), 0);
+      for (const a of archs) farOf.set(a, PARTS.map(() => -1));
+      for (let part = 0; part < PARTS.length; part++) {
+        const srcs = archs.flatMap((a) => a.far.filter((f) => f.part === part).map((f) => ({ a, f })));
+        if (!srcs.length) continue;
+        const variants: { arch: Archetype; conds: [string, string][] }[] = [];
+        let geometry: THREE.BufferGeometry;
+        if (srcs.length === 1) {
+          geometry = srcs[0].f.geometry.clone();
+          for (const conds of srcs[0].f.variants) variants.push({ arch: srcs[0].a, conds });
+        } else {
+          geometry = mergeGeometries(srcs.map(({ a, f }) => {
+            const g = f.geometry.clone();
+            const off = variants.length;
+            for (const conds of f.variants) variants.push({ arch: a, conds });
+            const base = variants.length;
+            variants.push({ arch: a, conds: [] });
+            const av = g.attributes.aVariant;
+            for (let k = 0; k < av.count; k++) { const v = av.getX(k); av.setX(k, v < 0 ? base : v + off); }
+            return g;
+          }))!;
+          if (variants.length > MAX_VARIANTS) {
+            throw new Error(`${archs.map((a) => a.name).join('+')}.${PARTS[part]}: ${variants.length} variants (max ${MAX_VARIANTS})`);
+          }
+        }
         const cits = new Float32Array(n);
         const masks = new Float32Array(n * 2);
         geometry.setAttribute('iCitizen', new THREE.InstancedBufferAttribute(cits, 1).setUsage(THREE.DynamicDrawUsage));
@@ -520,14 +587,14 @@ export class CitizenCrowd {
         mesh.receiveShadow = true;
         mesh.frustumCulled = false;
         mesh.visible = false;
-        mesh.name = `${arch.name}:${PARTS[fs.part]}:far`;
+        mesh.name = `${archs.map((a) => a.name).join('+')}:${PARTS[part]}:far`;
         mesh.layers.enable(PORTRAIT_LAYER);
         this.scene.add(mesh);
-        idx[fs.part] = this.farBatches.length;
+        for (const { a } of srcs) farOf.get(a)![part] = this.farBatches.length;
+        farVariants[this.farBatches.length] = variants;
         this.farBatches.push({ mesh, mats: mesh.instanceMatrix.array as Float32Array, cits, masks, count: 0,
           tris: geometry.index!.count / 3 });
       }
-      farOf.set(arch, idx);
     }
 
     // Per citizen: near instances (row in the instance colour), far batch and masks, and
@@ -548,17 +615,18 @@ export class CitizenCrowd {
       ks.forEach((k, j) => {
         w.inst[j] = -1; // taken from the kit's pool while in view (showNear)
         w.part[j] = arch.pieces[k].part;
-        w.piece[j] = k;
+        w.piece[j] = pieceBase.get(arch)! + k;
       });
       far.set(farOf.get(arch)!);
-      for (const fs of arch.far) {
+      for (let p = 0; p < PARTS.length; p++) {
+        if (far[p] < 0) continue;
         let lo = 0, hi = 0;
-        fs.variants.forEach((conds, v) => {
-          if (!conds.every(([g, o]) => look.choices[g] === o)) return;
+        farVariants[far[p]].forEach(({ arch: va, conds }, v) => {
+          if (va !== arch || !conds.every(([g, o]) => look.choices[g] === o)) return;
           if (v < 24) lo |= 1 << v; else hi |= 1 << (v - 24);
         });
-        mask[fs.part * 2] = lo;
-        mask[fs.part * 2 + 1] = hi;
+        mask[p * 2] = lo;
+        mask[p * 2 + 1] = hi;
       }
       const row = i * SLOT_COLS * 4;
       Object.keys(arch.meta?.slots ?? {}).forEach((slot, s) => {
@@ -720,7 +788,7 @@ export class CitizenCrowd {
       let legL = -legAmp * s, legR = legAmp * s;
       const armAmp = 0.3 + 0.55 * run;
       let armL = armAmp * s, armR = -armAmp * s;
-      let headPitch = 0, headYaw = 0, lean = -0.22 * run;
+      let headPitch = 0, headYaw = 0, lean = -0.22 * run, armYawL = 0, armYawR = 0;
       let bob = (0.03 + 0.05 * run) * (1 - Math.abs(Math.sin(m.phase))) * m.amp;
       if (c.stepBob) bob += c.stepBob;
       const still = 1 - m.amp;
@@ -728,7 +796,7 @@ export class CitizenCrowd {
         const breathe = Math.sin(t * 2.2) * 0.03;
         const wp = _pose;
         wp.armL = breathe; wp.armR = -breathe; wp.headPitch = 0; wp.headYaw = Math.sin(t * 0.37) * 0.35; wp.lean = 0;
-        wp.legL = 0; wp.legR = 0; wp.bob = 0;
+        wp.legL = 0; wp.legR = 0; wp.bob = 0; wp.armYawL = 0; wp.armYawR = 0;
         const anim = c.activityAnim ?? (c.state === 'WORKING' || c.state === 'PATROLLING' ? 'work' : 'idle');
         if (anim === 'work') this.workAnim[i]?.(t, wp);
         else if (anim !== 'idle') WORK_ANIMS[anim]?.(t, wp); // gossip, pay, draw_water (M7); talk, listen
@@ -737,6 +805,8 @@ export class CitizenCrowd {
         armR = armR * m.amp + wp.armR * still;
         headPitch = wp.headPitch * still;
         headYaw = wp.headYaw * still;
+        armYawL = (wp.armYawL ?? 0) * still;
+        armYawR = (wp.armYawR ?? 0) * still;
         lean = lean * m.amp + wp.lean * still;
         legL = legL * m.amp + wp.legL * still;
         legR = legR * m.amp + wp.legR * still;
@@ -773,6 +843,7 @@ export class CitizenCrowd {
         // the horse's pitch (the canter's rocking): the whole rider tips with the saddle
         pitch = c.ridePitch ?? 0;
       }
+      if (pose || c.carrying) armYawL = armYawR = 0;
       _e.set(pitch, m.yaw, pose ? 0 : s * 0.03, 'YXZ');
       _q.setFromEuler(_e);
       _p.set(x, y + bob + rise, z);
@@ -785,7 +856,9 @@ export class CitizenCrowd {
       _parts[0].multiplyMatrices(_root, _local);
       _pitch[1] = headPitch; _pitch[2] = armL; _pitch[3] = armR; _pitch[4] = legL; _pitch[5] = legR;
       for (let p = 1; p < PARTS.length; p++) {
-        pivotRotation(_local, pv[p][0], pv[p][1], _pitch[p], p === 1 ? headYaw : 0);
+        if (p === 2 && armYawL) shoulderRotation(_local, SHOULDER_X, pv[p][0], pv[p][1], _pitch[p], -armYawL);
+        else if (p === 3 && armYawR) shoulderRotation(_local, -SHOULDER_X, pv[p][0], pv[p][1], _pitch[p], armYawR);
+        else pivotRotation(_local, pv[p][0], pv[p][1], _pitch[p], p === 1 ? headYaw : 0);
         _parts[p].multiplyMatrices(p >= 4 ? _root : _parts[0], _local);
       }
 

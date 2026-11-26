@@ -157,6 +157,8 @@ export interface GameDebug {
     tabScreen(t: JournalTab): { x: number; y: number } | null;
     button(): { x: number; y: number };
     view(): import('./game/ui/journal-panel').JournalView;
+    /** Jan writes on his tablet for ms (as when a clue's toast shows; state().writing). */
+    write(ms?: number): void;
   };
   save: {
     /** The save as it would be written now. */

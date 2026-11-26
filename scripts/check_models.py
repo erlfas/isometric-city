@@ -156,6 +156,8 @@ def model_tris(gltf):
 
 anim_users = {}  # work-anim name -> kits using it
 spot_anims = {}  # work-anim name -> building models whose spots play it
+kit_variants = {}  # kit -> {part: set of variants}
+batch_with = {}  # kit -> the kit whose crowd batches draw it
 SPOT_TAGS = {"work", "stand", "sell", "guard"}  # any other spot tag names a work loop
 
 
@@ -217,6 +219,9 @@ def check_kit(name, gltf):
                 fail(f"{name}: LOD{lod} variant mesh '{node.get('name')}' has {tris} tris (budget {budget})")
         else:
             base[lod] += tris
+    kit_variants[name] = variants
+    if kit.get("batchWith"):
+        batch_with[name] = kit["batchWith"]
     for part, vs in variants.items():
         if len(vs) > KIT_MAX_VARIANTS:
             fail(f"{name}: part {part} has {len(vs)} variants (max {KIT_MAX_VARIANTS})")
@@ -300,6 +305,17 @@ def main():
                 print(f"  {name:28s} {mname:12s} up {u:8.1f} m2  down {d:8.1f} m2")
             if d > u:
                 fail(f"{name}: {mname} faces mostly down (up {u:.1f} m2, down {d:.1f} m2) - roof wound inward")
+
+    # A kit drawn in another's batches (kit.batch_with): the host exists and the group's far
+    # variants per part (each kit's, plus a guest's base pieces) fit the crowd's mask.
+    for guest, host in sorted(batch_with.items()):
+        if host not in kit_variants:
+            fail(f"{guest}: batchWith '{host}' is not a kit")
+            continue
+        for part in KIT_PARTS:
+            n = len(kit_variants[host].get(part, ())) + len(kit_variants[guest].get(part, ())) + 1
+            if n > KIT_MAX_VARIANTS:
+                fail(f"{guest}+{host}: part {part} has {n} variants in one batch (max {KIT_MAX_VARIANTS})")
 
     anim_files = {os.path.splitext(f)[0] for f in os.listdir(WORK_ANIMS) if f.endswith(".ts")}
     for anim, kits in sorted(anim_users.items()):

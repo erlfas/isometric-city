@@ -17,6 +17,10 @@ export interface WorkPose {
   legL: number;
   legR: number;
   bob: number;
+  /** Arms turned in across the body about the shoulder (rad, positive = inward, after the
+   *  pitch): 0 unless a loop drives them (write: the hands meet over the tablet). */
+  armYawL?: number;
+  armYawR?: number;
 }
 
 /** t: seconds, already offset per citizen. pose arrives holding the idle values

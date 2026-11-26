@@ -9,9 +9,10 @@ import type { Building } from '../engine/building-anchors';
  * sim.driveTo, WASD through sim.steerControlled (camera-relative), and the camera stays on
  * him (renderer.focusCitizen).
  *
- * Until his own kit (char_scribe, M7) he wears the merchant kit with a fixed sober look: a
- * dark blue fitted gown (not black: he must read on dark ground and at night), a brown
- * chaperon, a ledger in the left hand, no chain of office. A ring on the ground marks him
+ * His own kit, char_scribe (M7, characters/char_scribe.py): a dark blue robe (not black: he
+ * must read on dark ground and at night), a brown hood with a liripipe, ink horn and pen case
+ * at the belt, the satchel, the wax tablet and stylus; he writes on it (work-anims/write.ts)
+ * while the journal is open and when a clue goes into it. A ring on the ground marks him
  * (jan-marker.ts).
  */
 export const JAN_ID = 'cit_jan';
@@ -43,9 +44,9 @@ export function addJan(plan: CityPlan): Citizen {
     schedule: [],
     controlled: true,
     look: {
-      kit: 'char_merchant', // until char_scribe (docs/rpg_plan.md M7)
-      choices: { sex: 'm', hat: 'chaperon', gownsleeve: 'fitted', ledger: 'yes', chain: 'no', beard: 'none', hair: 'short' },
-      colors: { gown: '#34476e', fur: '#6b5238', hat: '#6a4a2e', hose: '#4a3b2c', belt: '#5a3e24', shoes: '#3b2b1d', hood: '#6a4a2e' },
+      kit: 'char_scribe',
+      choices: { sex: 'm', hat: 'liripipe', gear: 'scribe', beard: 'none', hair: 'short', sleeves: 'full' },
+      colors: { robe: '#34476e', hood: '#6a4a2e', hose: '#4a3b2c', belt: '#5a3e24', shoes: '#3b2b1d', hair: '#4a3220' },
     },
     currentX: gate.x + (gate.x / l) * SPAWN_OUT,
     currentZ: gate.z + (gate.z / l) * SPAWN_OUT,

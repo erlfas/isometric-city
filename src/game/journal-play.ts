@@ -23,6 +23,9 @@ import { tradeLabel } from './ui/citizen-card';
  * book opens on the tab with the new entries. Portraits are the conversation's (portraits.ts),
  * kept with the save.
  */
+/** Jan writes a clue down on his tablet this long after its toast (ms, real time). */
+const WRITE_AFTER_CLUE_MS = 5000;
+
 export class JournalPlay {
   private holdingClock = false;
   /** A toast (line id) over Jan. */
@@ -76,11 +79,40 @@ export class JournalPlay {
 
   /** Per frame: the clue's toast once Jan has said his piece (the hint stays its full time). */
   update(): void {
+    this.updateWriting();
     if (!this.toastDue || this.open || !this.canToast()) return;
     const id = this.toastDue;
     this.toastDue = null;
     if (id === 'hint.journal') this.hinted = true;
+    this.noteDown();
     this.onToast?.(id);
+  }
+
+  /** Jan writes on his tablet for a while (a clue noted; debug: journal.write). */
+  noteDown(ms = WRITE_AFTER_CLUE_MS): void {
+    this.writeUntil = performance.now() + ms;
+  }
+
+  /** Until when (performance.now) Jan writes the clue down; whether the loop is his now. */
+  private writeUntil = 0;
+  private writing = false;
+
+  /** Jan writes on his tablet (work-anims/write.ts) while the book is open and for a few
+   *  seconds once a clue's toast is shown: standing, on foot, not talking. He stops as soon as
+   *  he walks; a loop someone else set (the conversation's) is left alone. */
+  private updateWriting(): void {
+    const jan = this.player.jan;
+    const want = !jan.isMoving && !jan.pose && !this.player.rider?.mounted && !this.conv.active
+      && (this.open || performance.now() < this.writeUntil);
+    const free = jan.activityAnim === undefined || jan.activityAnim === 'idle' || jan.activityAnim === 'write';
+    if (want && free) {
+      jan.activityAnim = 'write';
+      this.writing = true;
+    } else if (this.writing) {
+      if (jan.activityAnim === 'write') jan.activityAnim = 'idle';
+      this.writing = false;
+      if (!want) this.writeUntil = 0;
+    }
   }
 
   get open(): boolean { return this.panel.open; }
@@ -208,7 +240,7 @@ export class JournalPlay {
       proof: this.journal.proof().map((r) => ({ id: r.set.id, met: r.met, by: r.by })), verdict: this.journal.verdict(),
       text: this.open ? this.panel.text : '', pictures: [...this.pictures.keys()],
       unreadMark: this.panel.button.classList.contains('unread'),
-      toastWaiting: this.toastDue, hinted: this.hinted,
+      toastWaiting: this.toastDue, hinted: this.hinted, writing: this.writing,
       story: this.story.clues.size,
     };
   }
