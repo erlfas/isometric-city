@@ -49,8 +49,9 @@ export function addJan(plan: CityPlan): Citizen {
     controlled: true,
     look: {
       kit: 'char_scribe',
-      choices: { sex: 'm', hat: 'liripipe', gear: 'scribe', beard: 'none', hair: 'short', sleeves: 'full' },
-      colors: { robe: '#34476e', hood: '#6a4a2e', hose: '#4a3b2c', belt: '#5a3e24', shoes: '#3b2b1d', hair: '#4a3220' },
+      // deep indigo robe, brown hood (his silhouette in the crowd); no hair under the hood
+      choices: { sex: 'm', hat: 'liripipe', gear: 'scribe', beard: 'none', sleeves: 'full' },
+      colors: { robe: '#232a40', hood: '#6a4a2e', hose: '#4a3b2c', belt: '#5a3e24', shoes: '#3b2b1d', hair: '#4a3220' },
     },
     currentX: gate.x + (gate.x / l) * SPAWN_OUT,
     currentZ: gate.z + (gate.z / l) * SPAWN_OUT,

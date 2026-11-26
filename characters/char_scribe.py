@@ -1,8 +1,8 @@
 # Kit: char_scribe. Loaded by build_characters.py (load_kit_builders); runs with its globals.
 #
 # Jan of Sandomierz, the player (docs/rpg_plan.md M7): a town scribe of 1392 trained at Prague.
-# A dark blue wool robe to mid-calf (dark, not black: he must read on dark ground and at night,
-# KEY_FINDINGS 26), belted; a hood with a shoulder cape and a long liripipe down the back (his
+# A deep indigo wool robe to mid-calf (dark, not black: he must read on dark ground and at night,
+# KEY_FINDINGS 26; the brown hood is his silhouette), belted; a hood with a shoulder cape and a long liripipe down the back (his
 # distinctive hat); on the belt the scribe's sign, the ink horn and the pen case (penner) on one
 # cord; a leather satchel on a strap over the right shoulder; the wax tablet in his left hand
 # and the stylus in his right, so the writing loop (work-anims/write.ts) writes on it. Male
@@ -43,7 +43,8 @@ def build(kit):
         kit.parts.pop(("body", f"sex:{sex}")).free()
     kit.groups["sex"] = {"m": [1, 0]}
 
-    kit.slot("robe", [["#34476e", 3, "pabr"], ["#2f3b52", 2, "pabr"], ["#3a3048", 1, "pabr"]])
+    # deep indigo / charcoal: the merchants' and women's mid-blue made him one of them (M7 review)
+    kit.slot("robe", [["#232a40", 3, "pabr"], ["#262a36", 2, "pabr"], ["#2a2638", 1, "pabr"]])
     kit.slot("hood", [["#6a4a2e", 3, "pabr"], ["#4a3a2c", 2, "pabr"], ["#5a2a24", 1, "pabr"]])
     kit.slot("hose", [["#4a3b2c", 3, "pabr"], ["#2e2a26", 2, "pabr"]])
     kit.slot("belt", [["#5a3e24", 3, "pabr"], ["#3a2a1c", 2, "pabr"]])
@@ -60,7 +61,8 @@ def build(kit):
     add_tube(bm, [((0, 0, BELT_Z - 0.02), s + 0.006, f + 0.006), ((0, 0, BELT_Z + 0.02), s + 0.006, f + 0.006)],
              segs=12, mat_idx=belt, cap0=False, cap1=False)
 
-    # The scribe's gear (a variant always worn: the base would be over the kit budget).
+    # The scribe's gear (a variant always worn; check_models counts it as base, against the
+    # one-wearer guest budget KIT_GUEST_BASE_TRIS).
     kit.option("gear", "scribe", 1, 0)
     bm = kit.bm("body", "gear:scribe")
     # Ink horn and pen case on one cord from the belt, the wearer's right front.
@@ -100,8 +102,9 @@ def build(kit):
     tip = Vector((-0.235, -0.075, 0.79))
     add_tube(bm, [(tuple(tip - d * 0.03), 0.007, 0.007), (tuple(tip + d * 0.1), 0.003, 0.003)], segs=4, mat_idx=bone)
 
-    # Head: short hair, clean-shaven; the hood with a shoulder cape and a liripipe down the back.
-    kit_heads(kit, {"hat:bare": (0, 0), "hair:short": (1, 0), "beard:none": (1, 0), "beard:short": (0, 0)})
+    # Head: clean-shaven, no hair (the hood always covers it: 96 tris saved); the hood with a
+    # shoulder cape and a liripipe down the back.
+    kit_heads(kit, {"hat:bare": (0, 0), "beard:none": (1, 0), "beard:short": (0, 0)})
     hood = kit.mat("slot:hood")
     cx, cy, cz = HEAD_C
     rx, ry, rz = HEAD_R

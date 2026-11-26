@@ -117,6 +117,10 @@ KIT_PARTS = {"body", "head", "arm_L", "arm_R", "leg_L", "leg_R"}
 KIT_BASE_TRIS = 1300      # always-drawn meshes of one kit
 KIT_VARIANT_TRIS = 450    # any single variant mesh
 KIT_LOD1_BASE_TRIS = 360  # LOD1 (distant zoom, extras.lod = 1) always-drawn meshes of one kit
+# A kit drawn in another's batches (kit.batch_with) dresses one or a few figures (Jan, the
+# player: char_scribe), so it may be heavier than a trade's hundreds of wearers.
+KIT_GUEST_BASE_TRIS = 2000
+KIT_GUEST_LOD1_BASE_TRIS = 450
 KIT_LOD1_VARIANT_TRIS = 130
 KIT_MAX_METALLIC = 0.3    # no environment map: more metallic renders near black (KEY_FINDINGS §18.6)
 KIT_MAX_VARIANTS = 48     # distinct variants per part: the crowd's per-instance mask (citizen-crowd.ts)
@@ -189,6 +193,7 @@ def check_kit(name, gltf):
     base = [0, 0]   # per LOD
     variants = {}
     pieces = [set(), set()]  # (part, variant) per LOD: LOD1 must mirror LOD0
+    worn = []  # (lod, variant, tris) of every variant mesh
     for node in gltf.get("nodes", []):
         if "mesh" not in node:
             continue
@@ -214,21 +219,32 @@ def check_kit(name, gltf):
             tris += gltf["accessors"][acc]["count"] // 3
         if variant:
             variants.setdefault(part, set()).add(variant)
+            worn.append((lod, variant, tris))
             budget = KIT_LOD1_VARIANT_TRIS if lod else KIT_VARIANT_TRIS
             if tris > budget:
                 fail(f"{name}: LOD{lod} variant mesh '{node.get('name')}' has {tris} tris (budget {budget})")
         else:
             base[lod] += tris
+    # A variant every figure wears (each of its conditions the only option of its group with any
+    # weight) is base too: an always-worn variant would dodge the budget (M7 review). A group
+    # split by sex (sex:m / sex:f) is a real choice and is not counted.
+    always = {f"{g}:{o}" for g, opts in groups.items() for o, w in opts.items()
+              if any(x > 0 for x in w) and sum(1 for v in opts.values() if any(x > 0 for x in v)) == 1}
+    for lod, v, t in worn:
+        if set(filter(None, v.split("+"))) <= always:
+            base[lod] += t
     kit_variants[name] = variants
     if kit.get("batchWith"):
         batch_with[name] = kit["batchWith"]
     for part, vs in variants.items():
         if len(vs) > KIT_MAX_VARIANTS:
             fail(f"{name}: part {part} has {len(vs)} variants (max {KIT_MAX_VARIANTS})")
-    if base[0] > KIT_BASE_TRIS:
-        fail(f"{name}: kit base meshes have {base[0]} tris (budget {KIT_BASE_TRIS})")
-    if base[1] > KIT_LOD1_BASE_TRIS:
-        fail(f"{name}: kit LOD1 base meshes have {base[1]} tris (budget {KIT_LOD1_BASE_TRIS})")
+    guest = bool(kit.get("batchWith"))
+    b0, b1 = (KIT_GUEST_BASE_TRIS, KIT_GUEST_LOD1_BASE_TRIS) if guest else (KIT_BASE_TRIS, KIT_LOD1_BASE_TRIS)
+    if base[0] > b0:
+        fail(f"{name}: kit base meshes have {base[0]} tris (budget {b0})")
+    if base[1] > b1:
+        fail(f"{name}: kit LOD1 base meshes have {base[1]} tris (budget {b1})")
     for part, variant in sorted(pieces[0] ^ pieces[1]):
         fail(f"{name}: ({part}, '{variant or 'base'}') exists in only one LOD (build_characters.py export_kit)")
     for g, opts in groups.items():
@@ -307,13 +323,14 @@ def main():
                 fail(f"{name}: {mname} faces mostly down (up {u:.1f} m2, down {d:.1f} m2) - roof wound inward")
 
     # A kit drawn in another's batches (kit.batch_with): the host exists and the group's far
-    # variants per part (each kit's, plus a guest's base pieces) fit the crowd's mask.
+    # variants per part (each kit's, plus a base entry for each of the two kits: citizen-crowd.ts
+    # pushes one per source kit) fit the crowd's mask.
     for guest, host in sorted(batch_with.items()):
         if host not in kit_variants:
             fail(f"{guest}: batchWith '{host}' is not a kit")
             continue
         for part in KIT_PARTS:
-            n = len(kit_variants[host].get(part, ())) + len(kit_variants[guest].get(part, ())) + 1
+            n = len(kit_variants[host].get(part, ())) + len(kit_variants[guest].get(part, ())) + 2
             if n > KIT_MAX_VARIANTS:
                 fail(f"{guest}+{host}: part {part} has {n} variants in one batch (max {KIT_MAX_VARIANTS})")
 
