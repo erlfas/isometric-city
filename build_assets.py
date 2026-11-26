@@ -6260,7 +6260,7 @@ def build_items(mats):
         mats["gold_sign"],          # 6  gold
         mats["hide_leather"],       # 7
         create_mat("Rope", (0.42, 0.34, 0.22), roughness=0.95),   # 8 cord, thread, string
-        create_mat("OxHorn", (0.80, 0.74, 0.60), roughness=0.6),  # 9 horn
+        mats["plaster_cream"],      # 9 horn (the town's cream plaster: an OxHorn of its own was a batch the whole town did not draw, +1 call; RPG M6)
         mats["glass_dark"],         # 10
         mats["bread_golden"],       # 11
         mats["cloth_madder"],       # 12 scarlet broadcloth
