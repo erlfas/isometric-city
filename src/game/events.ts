@@ -42,6 +42,8 @@ import type { ItemsData } from './inventory';
  *   arcade, where he can be talked to (the town hall has no interior).
  * - W2 / W3 (M6), Agnieszka in the yard of Mikołaj's lodgings and Brother Wincenty before the
  *   friary gate (7-17, not during the funeral): both work indoors, where they cannot be talked to.
+ * - W4 / W5 (M6 review), Barbara a step out of her workshop's door (7-18) and Dorota out of her
+ *   brew-house's (7-20:45, busiest at vespers), not during the funeral: C7 and C10 need them.
  *
  * One citizen can be in two events (Kesselhut leaves the council for E3): the later one's
  * override replaces the earlier's, and an event lets go only of those still on its own
@@ -64,7 +66,7 @@ import type { ItemsData } from './inventory';
 /** The case's events, and the vigil by the body before the funeral: V1 the priest by day (so he
  *  can be talked to: the Fara has no interior and he would be out of reach in it), V2 Agnieszka
  *  praying by the body at vespers (case section 4). */
-export type EventId = 'E2' | 'E3' | 'E4' | 'E5' | 'E7' | 'V1' | 'V2' | 'W1' | 'W2' | 'W3';
+export type EventId = 'E2' | 'E3' | 'E4' | 'E5' | 'E7' | 'V1' | 'V2' | 'W1' | 'W2' | 'W3' | 'W4' | 'W5';
 
 export interface EventsState {
   done: string[];
@@ -222,6 +224,10 @@ export class StoryEvents {
       // where they can be talked to (both work indoors, out of reach)
       { id: 'W2', call: 6.8, start: 7, end: 17, repeat: true, applies: () => !any('E2') },
       { id: 'W3', call: 6.8, start: 7, end: 17, repeat: true, applies: () => !any('E2') },
+      // W4 / W5 (M6 review): Barbara at her workshop's door by day, Dorota at her brew-house's
+      // until compline (busiest at vespers): inside at the bench neither could be talked to
+      { id: 'W4', call: 6.8, start: 7, end: 18, repeat: true, applies: () => !any('E2') },
+      { id: 'W5', call: 6.8, start: 7, end: 20.75, repeat: true, applies: () => !any('E2') },
       { id: 'V1', call: 7.5, start: 8, end: 19, repeat: true,
         applies: () => !this.story.flags.has('e2_buried') && !this.running.has('E2') },
       { id: 'V2', call: 17.2, start: 18, end: 19, repeat: true,
@@ -301,7 +307,7 @@ export class StoryEvents {
     if (!conv.active && !jan.hidden && !this.sim.insideOf(jan)) {
       const jx = jan.currentX ?? 0, jz = jan.currentZ ?? 0;
       for (const r of this.running.values()) {
-        if (r.phase === 'call' || r.id === 'E3' || r.id === 'E5' || r.id === 'W1' || r.id === 'W2' || r.id === 'W3') continue;
+        if (r.phase === 'call' || r.id === 'E3' || r.id === 'E5' || r.id[0] === 'W') continue;
         const lead = this.leading(r);
         if (!lead.some((c) => Math.hypot((c.currentX ?? 0) - jx, (c.currentZ ?? 0) - jz) < SEE_R)) continue;
         pair = [jan, ...lead];
@@ -418,6 +424,7 @@ export class StoryEvents {
     else if (def.id === 'E7') this.castCouncil(r);
     else if (def.id === 'W1') this.castWojt(r);
     else if (def.id === 'W2' || def.id === 'W3') this.castByDay(r, def.id);
+    else if (def.id === 'W4' || def.id === 'W5') this.castAtWork(r, def.id === 'W4' ? 'barbara' : 'dorota');
     else this.castVigil(r, def.id === 'V1' ? 'priest' : 'agnieszka');
     this.leaveTimes(r, def);
     this.log.push({ key, what: 'start', clock });
@@ -680,6 +687,18 @@ export class StoryEvents {
     if (m) r.members.push(m);
   }
 
+  /** W4 / W5: Barbara / Dorota a step out of their workplace's door (the plan citizen's
+   *  workParcelId), facing the street: at work, and where Jan can reach them. */
+  private castAtWork(r: Running, who: 'barbara' | 'dorota'): void {
+    const i = this.cast.index(who), c = this.cast.citizen(who);
+    const d = c?.workParcelId ? this.sim.buildings.byParcel.get(c.workParcelId)?.doors[0] : undefined;
+    if (i < 0 || !d) return;
+    const p = this.spots([{ x: d.ax + d.nx * 1.4, z: d.az + d.nz * 1.4 }])[0];
+    const m = this.member(i, 'lead', this.pt(p), 'WORKING', who === 'barbara' ? 'At her workshop door' : 'Serving at the brew-house door',
+      { x: d.ax + d.nx * 4, z: d.az + d.nz * 4 }, 'idle');
+    if (m) r.members.push(m);
+  }
+
   /** The vigil by the bier: the priest at its head (by day), Agnieszka beside it (at vespers). */
   private castVigil(r: Running, who: 'priest' | 'agnieszka'): void {
     const i = this.cast.index(who), F = this.funeral, B = F.bier;
@@ -756,7 +775,7 @@ export class StoryEvents {
   }
 
   private gestureFor(r: Running, m: Member): string {
-    if (r.id === 'W1' || r.id === 'W2') return 'nod';
+    if (r.id === 'W1' || r.id === 'W2' || r.id === 'W4' || r.id === 'W5') return 'nod';
     if (r.id === 'W3') return 'cross';
     if (r.id === 'V1' || r.id === 'V2') return 'cross';
     if (r.id === 'E2') return m.role === 'lead' ? 'cross' : Math.random() < 0.6 ? 'cross' : 'nod';

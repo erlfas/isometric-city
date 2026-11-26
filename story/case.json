@@ -27,6 +27,9 @@
   ],
   "best": "C13",
   "places": [
+    { "id": "lodgings", "name": "place.lodgings", "x": 63.5, "z": -22.5, "r": 9 },
+    { "id": "goldsmith", "name": "place.goldsmith", "x": -226.8, "z": 25.3, "r": 12 },
+    { "id": "brewhouse", "name": "place.brewhouse", "x": -173.3, "z": 17.8, "r": 12 },
     { "id": "gate_krakow", "name": "place.gate_krakow", "x": -168, "z": -84, "r": 32 },
     { "id": "town_hall", "name": "place.town_hall", "x": 0, "z": 0, "r": 22 },
     { "id": "market", "name": "place.market", "x": 0, "z": 0, "r": 45 },

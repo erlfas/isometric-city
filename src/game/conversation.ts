@@ -166,7 +166,9 @@ export class Conversation {
   /** Null if Jan can talk to them now; else a line id saying why not (toast, the card's tooltip). */
   availability(c: Citizen): string | null {
     const i = this.sim.indexOf(c.id);
-    if (c === this.player.jan || c.hidden || i < 0) return 'talk.unreachable';
+    // (someone indoors is not out of reach, only inside, where there are no conversations)
+    if (c.hidden && i >= 0 && c !== this.player.jan) return 'talk.indoors';
+    if (c === this.player.jan || i < 0) return 'talk.unreachable';
     if (this.sim.isCarried(i)) return this.carriedTalkable?.(c) ? null : 'talk.busy.team';
     if (this.sim.isSummoned(i) && !this.gameHolds.has(c.id) && this.partner !== c) return 'talk.busy.errand';
     return null;

@@ -196,6 +196,32 @@ async function scene(name, hash, run) {
   if (o.failed()) fail(`${name}: page errors`);
   await o.browser.close();
 }
+// ---------------------------------------------------------------- timing (the cast's hours)
+// Every speaker a clue needs can be talked to through the hours the case gives (W1-W5, V1):
+// sampled every half hour of day 1 and day 3, each must be out of doors and available.
+const HOURS = { wojt: [9, 17.5], agnieszka: [7.5, 16.5], wincenty: [7.5, 16.5], barbara: [7.5, 17.5], dorota: [7.5, 20.5], priest: [8.5, 18.5] };
+await scene('timing', 'day=1&hour=7.2', async () => {
+  const bad = {};
+  for (const day of [1, 3]) {
+    if (day === 3) { await g('__lublin.sim.skipTo(7.2)'); await g('__lublin.sim.skipTo(7.2)'); }
+    for (let h = 7.5; h <= 20.5; h += 0.5) {
+      await g(`__lublin.sim.skipTo(${h})`);
+      await page.waitForTimeout(250);
+      const c = await g('__lublin.game.clock()');
+      const st = await g(`JSON.stringify(__lublin.game.story.cast().map((q) => [q.speaker, q.hidden, __lublin.game.availability(q.id)]))`);
+      for (const [sp, hidden, why] of JSON.parse(st)) {
+        const w = HOURS[sp];
+        if (!w || h < w[0] || h > w[1]) continue;
+        if (sp === 'priest' && day !== 1) continue; // (the vigil lasts until the burial on day 2)
+        if (day === 3 && sp === 'wojt' && h >= 14 && h <= 16.5) continue; // the council: he presides (E7)
+        if (hidden || why) (bad[sp] ??= []).push(`d${c.day} ${h}${hidden ? ' indoors' : ''}${why ? ` ${why}` : ''}`);
+      }
+    }
+  }
+  for (const [sp, v] of Object.entries(bad)) fail(`${sp} out of reach in their hours: ${v.slice(0, 6).join(', ')}${v.length > 6 ? ` (+${v.length - 6})` : ''}`);
+  if (!Object.keys(bad).length) console.log('  all of the cast reachable in their hours');
+});
+
 // ---------------------------------------------------------------- refused (incomplete)
 await scene('refused', 'day=3&hour=15.2', async () => {
   await toCouncil();
