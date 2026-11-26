@@ -214,6 +214,8 @@ export interface ControlState {
   /** Walking a leg with the grid off (never true for a controlled citizen). */
   noClip: boolean;
   state: string; pose: string | null; slot: string | null;
+  /** setPace's factor and the walking speed it gives (m/s; running x RUN). */
+  pace: number; walkSpeed: number;
 }
 
 /** Metres past a closure line on the far side that complete a crossing. */
@@ -805,7 +807,8 @@ export class SimulationEngine {
       destX: ag.dest?.x ?? this.px[i], destZ: ag.dest?.z ?? this.pz[i],
       inside: ag.phase === Phase.INSIDE ? ag.inB?.parcelId ?? ag.inB?.name ?? '?' : null,
       running: ag.running && ag.c.isMoving === true, noClip: ag.noClip,
-      state: ag.c.state ?? '', pose: ag.c.pose ?? null, slot: ag.slot?.kind ?? null };
+      state: ag.c.state ?? '', pose: ag.c.pose ?? null, slot: ag.slot?.kind ?? null,
+      pace: ag.pace, walkSpeed: this.walkSpeed * ag.pace };
   }
 
   /** The parcel a citizen is inside (null out of doors): controlState's `inside` without its

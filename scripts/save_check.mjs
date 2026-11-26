@@ -32,7 +32,7 @@
 // (vespers) Jan's thought at vespers about his bed, once a day.
 // Any page error fails the run. Screenshots with --shots <dir>.
 //
-// usage: node scripts/save_check.mjs [--url http://localhost:5173/] [--shots <dir>] [--only desktop|phone|vespers]
+// usage: node scripts/save_check.mjs [--url http://localhost:5173/] [--shots <dir>] [--only writing|desktop|phone|vespers|events]
 import fs from 'node:fs';
 import path from 'node:path';
 import { openPage } from './lib/open-page.mjs';
@@ -618,6 +618,79 @@ async function events() {
   await run.browser.close();
 }
 
+// ======================================================================== writing (M7)
+async function writing() {
+  console.log('== writing (M7), #hour=11: Jan\'s pace; he writes after a clue, the button pulses on every one, the toast only for the first three; held while the satchel is open, finished once the book shuts');
+  const run = await openPage(url, 'hour=11', { width: 1280, height: 800, settleMs: 800 });
+  const { page, problems, failed } = run;
+  const { g, until } = helpers(page);
+  const LINES = JSON.parse(fs.readFileSync(new URL('../story/lines.en.json', import.meta.url), 'utf8'));
+  const NOTED = LINES.find((l) => l.id === 'ui.clue.journal').text;
+  const js = () => g('__lublin.game.journal.state()');
+  // the pace: 1.25 x the town's (player.ts JAN_PACE), measured along a straight walk in at the gate
+  const j0 = await g('__lublin.game.jan()');
+  const l = Math.hypot(j0.x, j0.z);
+  await g(`__lublin.game.walkTo(${j0.x - (16 * j0.x) / l}, ${j0.z - (16 * j0.z) / l})`);
+  await until('__lublin.game.jan().phase === "WALK"', 3000);
+  await page.waitForTimeout(600);
+  const a = await g('({ ...__lublin.game.jan(), t: performance.now() })');
+  await page.waitForTimeout(2000);
+  const b = await g('({ ...__lublin.game.jan(), t: performance.now() })');
+  const speed = Math.hypot(b.x - a.x, b.z - a.z) / ((b.t - a.t) / 1000);
+  console.log(`  pace ${a.pace}, walk speed ${a.walkSpeed?.toFixed(2)} m/s, measured ${speed.toFixed(2)} m/s`);
+  ok(Math.abs(a.pace - 1.25) < 1e-6 && Math.abs(a.walkSpeed - 3.71) < 0.05, `Jan's pace 1.25, 3.71 m/s (${a.pace}, ${a.walkSpeed})`);
+  ok(speed > a.walkSpeed * 0.8 && speed < a.walkSpeed * 1.15, `he walks at it (${speed.toFixed(2)} m/s)`);
+  await until('!__lublin.game.jan().manual && __lublin.game.jan().phase !== "WALK"', 15000);
+  await page.waitForTimeout(500);
+  // clue 1: the hint; 2, 3: "Noted"; 4 on: no toast. Each: he writes, the button pulses.
+  const clue = async (id, toast) => {
+    const p0 = (await js()).pulses;
+    await g(`__lublin.game.journal.clue("${id}")`);
+    const t = await until(`__lublin.game.journal.state().pulses > ${p0}`, 6000);
+    const s = await js();
+    const shown = await g('__lublin.game.toast()');
+    console.log(`  ${id}: pulse after ${t} ms, writing ${s.writing}, toast ${JSON.stringify(shown)}`);
+    ok(t >= 0 && s.writing, `${id}: he writes it down, the button pulses`);
+    if (toast === 'noted') ok(shown === NOTED, `${id}: "${NOTED}"`);
+    else if (toast === 'hint') ok(!!shown && shown !== NOTED, `${id}: the journal hint`);
+    else {
+      let seen = false;
+      for (let k = 0; k < 15; k++) { if ((await g('__lublin.game.toast()')) === NOTED) seen = true; await page.waitForTimeout(200); }
+      ok(!seen, `${id}: no toast from the 4th clue on`);
+    }
+    await until('!__lublin.game.toast() && !__lublin.game.journal.state().writing', 12000);
+  };
+  await clue('C1', 'hint');
+  await clue('C12', 'noted');
+  await clue('C3', 'noted');
+  await clue('C5', null);
+  // the satchel open: nothing until it shuts (its panel covers him)
+  await g('__lublin.game.satchel(true)');
+  await page.waitForTimeout(300);
+  const p1 = (await js()).pulses;
+  await g('__lublin.game.journal.clue("C7")');
+  await page.waitForTimeout(1500);
+  let s = await js();
+  ok(s.pulses === p1 && !s.writing && s.toastWaiting, `the satchel open: the clue waits (pulses ${s.pulses}, writing ${s.writing}, waiting ${s.toastWaiting})`);
+  await g('__lublin.game.satchel(false)');
+  const t7 = await until(`__lublin.game.journal.state().pulses > ${p1} && __lublin.game.journal.state().writing`, 4000);
+  ok(t7 >= 0, `the satchel shut: he writes C7 down (${t7} ms)`);
+  await until('!__lublin.game.journal.state().writing', 8000);
+  // the journal open on a new clue: he finishes writing once it shuts
+  await g('__lublin.game.journal.open()');
+  await g('__lublin.game.journal.clue("C2")');
+  await page.waitForTimeout(400);
+  await g('__lublin.game.journal.close()');
+  await page.waitForTimeout(300);
+  s = await js();
+  ok(!s.open && s.writing, `the book shut on a new clue: he finishes writing (${s.writing})`);
+  await page.waitForTimeout(3000);
+  ok(!(await js()).writing, 'and stops after 2.5 s');
+  if (failed()) fail(`page errors: ${problems.filter((p) => !p.includes('(ignored)')).join(' | ')}`);
+  await run.browser.close();
+}
+
+if (!only || only === 'writing') await writing();
 if (!only || only === 'desktop') await desktop();
 if (!only || only === 'phone') await phone();
 if (!only || only === 'vespers') await vespers();

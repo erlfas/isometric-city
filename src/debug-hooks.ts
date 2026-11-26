@@ -159,6 +159,8 @@ export interface GameDebug {
     view(): import('./game/ui/journal-panel').JournalView;
     /** Jan writes on his tablet for ms (as when a clue's toast shows; state().writing). */
     write(ms?: number): void;
+    /** A clue of case.json written in as Ink's add_clue would (no source); false if had. */
+    clue(id: string): boolean;
   };
   save: {
     /** The save as it would be written now. */

@@ -1010,6 +1010,7 @@ async function bootstrap() {
         button: () => journalPanel.buttonCentre(),
         view: () => journalPlay.view(),
         write: (ms) => journalPlay.noteDown(ms),
+        clue: (id) => journal.addClue(id, null),
       },
       save: {
         gather: () => gatherSave(saveDeps),
