@@ -42,8 +42,10 @@ import { tradeLabel } from './ui/citizen-card';
  *   reaction (items.ink show_to).
  * Portraits (portraits.ts) are drawn once the pair is framed and cached.
  */
-/** Zoom while talking (world units visible vertically; plan section 5: 14 if 10 looks crude). */
-export const ZOOM = 10;
+/** Zoom while talking (world units visible vertically). 10 until M7: the pair took a fifth of
+ *  the room above the panel (140 of 650 px at 1600x900); at 7 about 200 px, the kits' hats,
+ *  tools and Jan's tablet read and nothing looks crude (KEY_FINDINGS 26). */
+export const ZOOM = 7;
 /** The framing zoom with others framed with the pair (the council's bench). */
 const GROUP_ZOOM = 14;
 /** Camera ease in (s). */

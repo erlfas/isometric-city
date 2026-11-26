@@ -581,6 +581,19 @@ export class SimulationEngine {
    *  clock closure passes run on. */
   get clockHours(): number { return this.clock; }
 
+  /** A controlled citizen's walking pace (x the shown walking speed; running is RUN x it):
+   *  Jan walks a little faster than the town (RPG M7 tuning, player.ts JAN_PACE). His stride
+   *  grows with it, so his steps do not hurry. */
+  public setPace(id: string, pace: number): void {
+    const i = this.indexOf(id);
+    if (i >= 0 && this.agents[i].c.controlled) this.agents[i].pace = pace;
+  }
+
+  /** Stride factor of the walking figure: the shown speed-up, and a controlled citizen's pace. */
+  private strideOf(ag: Agent): number {
+    return Math.sqrt(this.walkSpeed / WALK * (ag.c.controlled ? ag.pace : 1));
+  }
+
   /**
    * Send a controlled citizen somewhere: a ground point (snapped to the nearest walkable
    * cell) or into a building through a door (the given one, else the one nearest the point).
@@ -1279,7 +1292,7 @@ export class SimulationEngine {
     c.hidden = p === Phase.INSIDE || p === Phase.CARRIED;
     c.isMoving = p === Phase.WALK || p === Phase.SCRIPT;
     c.gait = ag.running && c.isMoving ? 1 : 0;
-    c.strideScale = Math.sqrt(this.walkSpeed / WALK);
+    c.strideScale = this.strideOf(ag);
     if (!c.isMoving) { c.vx = 0; c.vz = 0; }
   }
 
@@ -2264,10 +2277,10 @@ export class SimulationEngine {
     if (ag.sp * 3 < s.length) {
       ag.c.targetX = s[ag.sp * 3]; ag.c.targetZ = s[ag.sp * 3 + 2];
       // Short steps on a stair, one per tread.
-      ag.c.strideScale = Math.sqrt(this.walkSpeed / WALK) * (climbing ? STAIR_STRIDE : 1);
+      ag.c.strideScale = this.strideOf(ag) * (climbing ? STAIR_STRIDE : 1);
       return;
     }
-    ag.c.strideScale = Math.sqrt(this.walkSpeed / WALK);
+    ag.c.strideScale = this.strideOf(ag);
     this.releaseDoor(i);
     const d = ag.dest;
     if (ag.scriptInside && d?.b && d.door) {

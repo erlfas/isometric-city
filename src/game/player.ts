@@ -24,6 +24,10 @@ const SPAWN_OUT = 20;
  *  of him to ghost, the gate up to his right (checked by screenshot at matins). */
 export const SPAWN_QUADRANT = 1;
 export const SPAWN_ZOOM = 30;
+/** His walking pace against the town's (sim.setPace; M7 tuning, KEY_FINDINGS 26): at the
+ *  town's 2.9 m/s a crossing of the walled town took 70-110 real s (= sim minutes) and the
+ *  case's walking ate most of each day. */
+export const JAN_PACE = 1.25;
 
 /** Jan as a plan citizen, added to the plan before the simulation is built. */
 export function addJan(plan: CityPlan): Citizen {
@@ -79,6 +83,7 @@ export class Player {
     const jan = sim.citizens.find((c) => c.id === JAN_ID);
     if (!jan) throw new Error('Jan is not in the plan (addJan before the simulation)');
     this.jan = jan;
+    sim.setPace(JAN_ID, JAN_PACE);
     renderer.focusCitizen = jan;
   }
 

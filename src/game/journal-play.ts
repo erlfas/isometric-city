@@ -25,6 +25,11 @@ import { tradeLabel } from './ui/citizen-card';
  */
 /** Jan writes a clue down on his tablet this long after its toast (ms, real time). */
 const WRITE_AFTER_CLUE_MS = 5000;
+/** "Noted in my journal" while the journal holds this many clues or fewer (the first brings
+ *  the journal hint instead). */
+const CLUE_TOASTS = 3;
+/** toastDue for a clue past those: no toast, he writes it down. */
+const WRITE_ONLY = '(write)';
 
 export class JournalPlay {
   private holdingClock = false;
@@ -70,7 +75,10 @@ export class JournalPlay {
     d.panel.onTab = (t) => this.showTab(t);
     d.journal.onChange = (what) => {
       if (what === 'clue' && !this.open) {
-        this.toastDue ??= this.hinted ? 'ui.clue.journal' : 'hint.journal';
+        // the hint, then the toast for the first few clues; later he only writes it down (the
+        // button's mark says the rest): a toast on every one of the 13 was noise (M7 tuning)
+        this.toastDue ??= !this.hinted ? 'hint.journal'
+          : d.journal.clues.length <= CLUE_TOASTS ? 'ui.clue.journal' : WRITE_ONLY;
       }
       if (!this.open) this.unreadTab = what === 'clue' ? 'findings' : this.unreadTab === 'findings' ? 'findings' : 'people';
       this.refresh();
@@ -85,7 +93,7 @@ export class JournalPlay {
     this.toastDue = null;
     if (id === 'hint.journal') this.hinted = true;
     this.noteDown();
-    this.onToast?.(id);
+    if (id !== WRITE_ONLY) this.onToast?.(id);
   }
 
   /** Jan writes on his tablet for a while (a clue noted; debug: journal.write). */
