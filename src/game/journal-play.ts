@@ -17,9 +17,10 @@ import { tradeLabel } from './ui/citizen-card';
  * (sim.holdClock, counted), the town's sound ducks (audio.setJournal), the camera stays put
  * (main.ts camFree) and Jan stops; it is refused with a toast while talking or walking up to
  * someone, and the satchel closes when it opens (one book in hand at a time). A clue noted while
- * it is shut brings a toast ("Noted in my journal") and a mark on its button; the first one the
- * journal hint instead. The toast waits until Jan's remarks about what he found are over and no
- * conversation is open (`canToast`, `update`): drawn over his remark it could not be read. The
+ * it is shut brings a mark on its button, a pulse of it, a stylus's scratch and Jan writing; the
+ * first one the journal hint, the next two a toast ("Noted in my journal"). That moment waits
+ * until Jan's remarks about what he found are over, no conversation is open and the satchel is
+ * shut (`canToast`, `update`): drawn over his remark or under a panel it could not be seen. The
  * book opens on the tab with the new entries. Portraits are the conversation's (portraits.ts),
  * kept with the save.
  */
