@@ -99,6 +99,17 @@ export class JournalPanel {
     document.body.classList.remove('in-journal');
   }
 
+  /** A clue written down: one pulse of the button, restarted if one is under way. */
+  pulse(): void {
+    const b = this.button;
+    b.classList.remove('noted');
+    void b.offsetWidth; // reflow: the animation starts again
+    b.classList.add('noted');
+    this.pulses++;
+  }
+  /** Pulses so far (the checks read it). */
+  pulses = 0;
+
   setUnread(on: boolean): void {
     if (this.button.classList.contains('unread') === on) return;
     this.button.classList.toggle('unread', on);

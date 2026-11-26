@@ -301,13 +301,14 @@ export class Soundscape {
 
   /** The items' sounds, not positioned: something taken (coins and keys jingle, the rest
    *  rustles), the satchel's flap, a lock or a thing used. */
-  public itemSound(kind: 'take' | 'take_metal' | 'flap' | 'use'): void {
+  public itemSound(kind: 'take' | 'take_metal' | 'flap' | 'use' | 'scratch'): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime + 0.01;
     if (kind === 'take_metal') R.jingle(ctx, this.uiBus, t, 0.12);
     else if (kind === 'take') R.straw(ctx, this.uiBus, t, this.noise, 0.25);
     else if (kind === 'flap') R.pageTurn(ctx, this.uiBus, t, this.noise, 0.22);
+    else if (kind === 'scratch') R.quillScratch(ctx, this.uiBus, t, this.noise, 0.12); // a clue written down
     else R.knock(ctx, this.uiBus, t, this.noise, 420, 0.5);
   }
 

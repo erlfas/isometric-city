@@ -1511,6 +1511,9 @@ body.in-dialogue .ride-hud, body.in-satchel .ride-hud { display: none; }
 .journal-dot { position: absolute; top: 5px; right: 5px; width: 11px; height: 11px; border-radius: 50%;
   background: var(--gold-light); box-shadow: 0 0 6px var(--gold-primary); display: none; }
 .journal-btn.unread .journal-dot { display: block; animation: dlg-pulse 1.6s ease-in-out infinite; }
+/* a clue written down: one pulse of the button each time, even with the dot already lit */
+.journal-btn.noted { animation: journal-noted 1.2s ease-out; }
+@keyframes journal-noted { 25% { transform: scale(1.18); border-color: var(--gold-light); box-shadow: 0 0 18px var(--gold-primary); } }
 body.in-dialogue .journal-btn, body.in-satchel .journal-btn, body.in-journal .journal-btn { display: none; }
 body.in-journal .satchel-btn, body.in-journal .ride-hud, body.in-journal .sleep-btn, body.in-journal .hold-chip, body.in-journal .hot-glint { display: none !important; }
 .journal {

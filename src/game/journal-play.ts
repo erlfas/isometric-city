@@ -98,6 +98,9 @@ export class JournalPlay {
     this.toastDue = null;
     if (id === 'hint.journal') this.hinted = true;
     this.noteDown();
+    // every clue, toast or not: the button pulses and the stylus scratches (M7 review)
+    this.panel.pulse();
+    this.audio.itemSound('scratch');
     if (id !== WRITE_ONLY) this.onToast?.(id);
   }
 
@@ -258,7 +261,7 @@ export class JournalPlay {
       proof: this.journal.proof().map((r) => ({ id: r.set.id, met: r.met, by: r.by })), verdict: this.journal.verdict(),
       text: this.open ? this.panel.text : '', pictures: [...this.pictures.keys()],
       unreadMark: this.panel.button.classList.contains('unread'),
-      toastWaiting: this.toastDue, hinted: this.hinted, writing: this.writing,
+      toastWaiting: this.toastDue, hinted: this.hinted, writing: this.writing, pulses: this.panel.pulses,
       story: this.story.clues.size,
     };
   }

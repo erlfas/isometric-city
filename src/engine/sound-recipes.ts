@@ -505,6 +505,17 @@ export function pageTurn(ctx: BaseAudioContext, out: AudioNode, t: number, noise
   noiseBurst(ctx, out, t + dur * 0.85, noise.brown, 'lowpass', 700, 0.8, peak * 0.6, 0.06, 0.004);
 }
 
+/** A stylus scratching a few strokes into the wax tablet: short, bright, uneven bursts. */
+export function quillScratch(ctx: BaseAudioContext, out: AudioNode, t: number, noise: Noise, peak: number): void {
+  const n = 4 + Math.floor(Math.random() * 3);
+  let at = t;
+  for (let i = 0; i < n; i++) {
+    const dur = 0.05 + Math.random() * 0.07;
+    noiseBurst(ctx, out, at, noise.white, 'bandpass', 3800 + Math.random() * 1800, 2.2, peak * (0.6 + Math.random() * 0.4), dur, 0.006);
+    at += dur + 0.03 + Math.random() * 0.07;
+  }
+}
+
 /** Dog bark: a falling, nasal sawtooth with a breathy edge. */
 export function bark(ctx: BaseAudioContext, out: AudioNode, t: number, noise: Noise, peak: number): void {
   const n = 1 + Math.floor(Math.random() * 3);
