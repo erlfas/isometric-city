@@ -44,6 +44,8 @@ import { tradeLabel } from './ui/citizen-card';
  */
 /** Zoom while talking (world units visible vertically; plan section 5: 14 if 10 looks crude). */
 export const ZOOM = 10;
+/** The framing zoom with others framed with the pair (the council's bench). */
+const GROUP_ZOOM = 14;
 /** Camera ease in (s). */
 const EASE = 0.5;
 /** Jan stands this far from the person he talks to (m). */
@@ -162,6 +164,10 @@ export class Conversation {
 
   /** A story event's period for its member there (events.ts: `funeral`, `council`), else null. */
   eventPeriod: ((c: Citizen) => string | null) | null = null;
+  /** Others framed with the pair, never ghosted, their portraits drawn (events.ts: the council's
+   *  bench with the wójt presiding, so Kesselhut is in shot when he speaks). */
+  framedWith: ((c: Citizen) => Citizen[]) | null = null;
+  private extras: Citizen[] = [];
 
   /** Null if Jan can talk to them now; else a line id saying why not (toast, the card's tooltip). */
   availability(c: Citizen): string | null {
@@ -236,7 +242,9 @@ export class Conversation {
     if (!this.holdingClock) { this.sim.holdClock(); this.holdingClock = true; }
     this.audio.setDialogue(true);
     document.body.classList.add('in-dialogue');
-    this.renderer.talkPair = [jan, c];
+    // (others framed with the pair: the council's bench while the wójt presides, events.ts)
+    this.extras = (this.framedWith?.(c) ?? []).filter((o) => o !== jan && o !== c && !o.hidden);
+    this.renderer.talkPair = [jan, c, ...this.extras];
     this.renderer.activeBubbles.length = 0; // the town's chatter bubbles give way
     this.startApart = this.apart();
     this.ease = 0;
@@ -474,6 +482,7 @@ export class Conversation {
     if (this.holdingClock) { this.sim.releaseClock(); this.holdingClock = false; }
     document.body.classList.remove('in-dialogue');
     this.renderer.talkPair = null;
+    this.extras = [];
     this.renderer.cameraOverride = null;
     this.renderer.recentre(); // back on Jan (the opening's phone view may have freed the camera)
     // Both back to their own: no facing held, no gesture, no talking loop (Jan stands; the
@@ -558,7 +567,7 @@ export class Conversation {
       z: this.from.z + (f.z - this.from.z) * s,
       zoom: this.from.zoom + (f.zoom - this.from.zoom) * s,
     };
-    if (this.ease >= 1) { this.portraits.request(jan); this.portraits.request(c); }
+    if (this.ease >= 1) { this.portraits.request(jan); this.portraits.request(c); for (const o of this.extras) this.portraits.request(o); }
     const mid = this.renderer.worldToScreen((jx + cx) / 2, 0.9, (jz + cz) / 2);
     this.panel.setFocus(mid.x, mid.y);
     // the line's time (auto pacing only; click pacing waits)
@@ -587,12 +596,18 @@ export class Conversation {
   /** Look-at point and zoom that frame both full figures above the panel. */
   private frame(): { x: number; z: number; zoom: number } {
     const jan = this.player.jan, c = this.partner!;
-    const mx = ((jan.currentX ?? 0) + (c.currentX ?? 0)) / 2, mz = ((jan.currentZ ?? 0) + (c.currentZ ?? 0)) / 2;
+    let mx = ((jan.currentX ?? 0) + (c.currentX ?? 0)) / 2, mz = ((jan.currentZ ?? 0) + (c.currentZ ?? 0)) / 2;
+    // others framed too (the council): the middle of everyone, and wide enough for the bench
+    if (this.extras.length) {
+      const all = [jan, c, ...this.extras];
+      mx = all.reduce((s, p) => s + (p.currentX ?? 0), 0) / all.length;
+      mz = all.reduce((s, p) => s + (p.currentZ ?? 0), 0) / all.length;
+    }
     const top = 64 / Math.max(1, window.innerHeight);     // the header
     const panel = this.panel.heightFraction() + 46 / Math.max(1, window.innerHeight);
     const room = Math.max(0.2, 1 - panel - top);
     // 1.95 m figures (hats) take up to 70% of the room left above the panel
-    const zoom = Math.max(ZOOM, (1.95 * COS_PITCH) / (room * 0.7));
+    const zoom = Math.max(this.extras.length ? GROUP_ZOOM : ZOOM, (1.95 * COS_PITCH) / (room * 0.7));
     // feet a little above the panel's top edge
     const feet = 1 - panel - room * 0.12;
     const k = ((feet - 0.5) * zoom) / SIN_PITCH;

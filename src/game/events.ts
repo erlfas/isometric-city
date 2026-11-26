@@ -241,6 +241,15 @@ export class StoryEvents {
     };
   }
 
+  /** Who is framed with a conversation partner (conversation.framedWith): the wójt presiding
+   *  over the council has Kesselhut on the bench framed with him (he speaks in the verdict). */
+  framedWith(c: Citizen): Citizen[] {
+    if (!this.isOn('E7') || c !== this.cast.citizen('wojt')) return [];
+    const k = this.cast.citizen('kesselhut');
+    const r = [...this.running.values()].find((q) => q.id === 'E7');
+    return k && r?.members.some((m) => m.c === k && this.own(m)) ? [k] : [];
+  }
+
   /** The journal holds the full proof (main.ts sets it): Jan's thought at the council's first sight. */
   proofReady: (() => boolean) | null = null;
   /** When a clue was found (clock), from the journal (main.ts sets it). */

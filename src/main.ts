@@ -298,6 +298,7 @@ async function bootstrap() {
   events.onToast = say;
   // a mourner or a councillor at the event speaks of it, not of his trade (ambient.ink)
   conversation.eventPeriod = (c) => events.eventPeriod(c);
+  conversation.framedWith = (c) => events.framedWith(c);
   events.busy = () => items.satchelOpen || items.busy || journalPlay.open || sleep.busy || !!title?.open || riding.mounted || !!endCard;
   events.proofReady = () => { const v = journal.verdict(); return v === 'full' || v === 'best'; };
   events.clueClock = (id) => {
