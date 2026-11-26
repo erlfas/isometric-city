@@ -272,7 +272,7 @@ async function bootstrap() {
   // the clue's toast after Jan's remark about it (drawn over it, neither could be read)
   journalPlay.canToast = () => !remarks.busy && !conversation.active && !items.busy && !title?.open;
   // one book open at a time: the journal shuts the satchel (the satchel shuts it: frame())
-  journalPlay.beforeOpen = () => { if (sleep.busy || title?.open) return false; if (items.satchelOpen) { if (items.satchelMode !== 'browse') return false; items.closeSatchel(true); } return true; };
+  journalPlay.beforeOpen = () => { if (sleep.busy || title?.open || endCard) return false; if (items.satchelOpen) { if (items.satchelMode !== 'browse') return false; items.closeSatchel(true); } return true; };
   conversation.onOpened = (c, isStory) => {
     const sp = story.cast.get(c.id);
     if (isStory && sp) journal.meet(sp, c.id);
@@ -285,12 +285,12 @@ async function bootstrap() {
   const sleep = new Sleep({ sim, renderer: threeRenderer, player, gates, riding, horses, story }, app);
   sleep.onToast = say;
   sleep.free = () => !conversation.active && !items.satchelOpen && !journalPlay.open && !items.busy && !title?.open
-    && (opening.phase === 'done' || opening.phase === 'resume');
+    && !endCard && (opening.phase === 'done' || opening.phase === 'resume');
   // the vespers thought: when nothing else is said over him
   sleep.canRemark = () => opening.phase === 'done' && !title?.open && toast.quietFor > HINT_QUIET_S && !remarks.busy
     && !conversation.active && !items.satchelOpen && !journalPlay.open && !riding.mounted;
   sleep.beforeSkip = () => { items.restore(null, items.selectedId); if (journalPlay.open) journalPlay.close(); };
-  items.blocked = () => sleep.busy || !!title?.open;
+  items.blocked = () => sleep.busy || !!title?.open || !!endCard;
 
   // The story's events (M5, src/game/events.ts): the funeral, Kesselhut's visit and his call at
   // the friary, Bartosz at the tavern, the council; the cast taken out of their days for them.
@@ -298,7 +298,8 @@ async function bootstrap() {
   events.onToast = say;
   // a mourner or a councillor at the event speaks of it, not of his trade (ambient.ink)
   conversation.eventPeriod = (c) => events.eventPeriod(c);
-  events.busy = () => items.satchelOpen || items.busy || journalPlay.open || sleep.busy || !!title?.open || riding.mounted;
+  events.busy = () => items.satchelOpen || items.busy || journalPlay.open || sleep.busy || !!title?.open || riding.mounted || !!endCard;
+  events.proofReady = () => { const v = journal.verdict(); return v === 'full' || v === 'best'; };
   events.clueClock = (id) => {
     const e = journal.clues.find((c) => c.id === id);
     if (!e) return null;
@@ -347,8 +348,14 @@ async function bootstrap() {
   const showEnding = () => {
     const name = story.ending ?? '';
     if (!isEnding(name)) return;
-    endCard = new EndCard(app, name, !!beforeAccusation);
+    // the epilogue the verdict chose (council.ink `end_text`: who was taken, the leaves kept)
+    const text = story.variable('end_text');
+    endCard = new EndCard(app, name, !!beforeAccusation, typeof text === 'string' && text ? text : null);
     document.body.classList.add('in-ending');
+    // the town stops under the card: no clock, no events, no remarks (frame() checks endCard)
+    sim.holdClock();
+    items.restore(null, items.selectedId);
+    sim.stopControlled(player.jan.id);
     endCard.onTitle = () => {
       history.replaceState(null, '', location.pathname + location.search);
       location.reload();
@@ -645,6 +652,8 @@ async function bootstrap() {
     const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
     // The title screen and a night's sleep take every key.
     if (title?.open) { title.key(e); return; }
+    // The end card takes every key (its own button answers Enter / Esc): no journal, satchel or walk under it.
+    if (endCard) { if (e.target !== endCard.el && !endCard.el.contains(e.target as Node)) endCard.key(e); return; }
     if (sleep.busy && sleep.phase !== 'tobed') return;
     // On his way to bed: Esc calls it off (WASD does too: he is steered); the books stay shut.
     if (sleep.phase === 'tobed' && plain && e.key === 'Escape') { sleep.cancel(); sim.stopControlled(player.jan.id); return; }
@@ -758,7 +767,7 @@ async function bootstrap() {
     opening.update(dt);
     conversation.update(dt);
     // The story's events: who goes where now, their loops and gestures, what Jan hears.
-    if (!title?.open) events.update(dt);
+    if (!title?.open && !endCard) events.update(dt);
     // Items: walking to a hotspot, picking up, the satchel's view, hover outline and label.
     items.update(dt);
     // The horse: ridden, getting up or down, standing where Jan left it; Jan on the saddle.

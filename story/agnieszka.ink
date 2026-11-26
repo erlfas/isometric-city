@@ -64,6 +64,7 @@
 === agnieszka_footsteps ===
 agnieszka.footsteps.01 # gesture:cross
 agnieszka.footsteps.02
+~ set_flag("agnieszka_told_steps")
 ~ add_clue("C8")
 ~ journal("journal.claim.agnieszka.footsteps")
 ->->
@@ -84,13 +85,13 @@ agnieszka.footsteps.02
         agnieszka.show.i9.after.01
     - else:
         agnieszka.show.i9.01 # gesture:turn_away
-        ~ set_flag("agnieszka_told_steps")
         -> agnieszka_footsteps -> agnieszka_opts
     }
 - item == "I10": agnieszka.show.i10.01
 - item == "I11": agnieszka.show.i11.01 # gesture:cross
 - item == "I12": agnieszka.show.i12.01
-- item == "I16": agnieszka.show.i16.01
+- item == "I16":
+    { has_flag("key_fished"): agnieszka.show.i16.01 | agnieszka.show.i16.hers.01 }
 - item == "I17":
     jan.agnieszka.bread.01
     ~ take_item("I17")

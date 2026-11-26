@@ -10,7 +10,9 @@
 # pace:click
 {
 - funeral_now: wincenty.funeral.01 # gesture:cross
-- has_flag("e4_seen"): wincenty.e4.01 # gesture:turn_away
+- e4_unsaid():
+    wincenty.e4.01 # gesture:turn_away
+    ~ set_flag("e4_told")
 - else:
     { stopping:
     - wincenty.greet.01 # gesture:cross
@@ -31,7 +33,7 @@
     -> wincenty_opts
 * [choice.wincenty.confession]
     jan.wincenty.confession.01
-    wincenty.confession.01 # gesture:shrug
+    wincenty.confession.01 # gesture:turn_away
     wincenty.confession.02
     ~ add_clue("C12")
     ~ journal("journal.claim.wincenty.trust")
@@ -49,6 +51,10 @@
     jan.cast.bye.01
     wincenty.bye.01 # gesture:nod
     -> END
+
+// He speaks of the councillor at his gate once, the first time after E4.
+=== function e4_unsaid() ===
+~ return has_flag("e4_seen") && not has_flag("e4_told")
 
 // The packet given (C13): the three leaves, sewn into linen under Mikołaj's seal.
 === wincenty_give ===

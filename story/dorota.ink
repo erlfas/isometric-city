@@ -8,18 +8,24 @@
 # pace:click
 {
 - funeral_now: dorota.funeral.01
-- day >= 3 && not has_clue("C10"): dorota.fair.01
+- day == 3 && not has_clue("C10"): dorota.fair.01
 - else:
     { stopping:
     - dorota.greet.01
     - dorota.greet.again.01
     }
 }
+// a lead to the mill's grain bin: the miller drinks here now, and the mill stands empty
+{ has_flag("bartosz_pressed") && not has_clue("C6") && not has_flag("dorota_miller"):
+    dorota.miller.01 # gesture:point@mill
+    ~ set_flag("dorota_miller")
+}
 -> dorota_opts
 
 === dorota_opts ===
 ~ temp coin = has_item("I12")
-~ temp money = groschen > 0
+// (the coins in the satchel, not only the count: before they are picked up there is nothing to pay with)
+~ temp money = has_item("I13") && groschen > 0
 * (gossip) [choice.dorota.news]
     jan.dorota.news.01
     dorota.news.01
@@ -35,8 +41,8 @@
     -> dorota_opts
 + { money } [choice.dorota.ale]
     jan.buy.ale.01
-    ~ spend_grosz()
     dorota.ale.01
+    ~ spend_grosz()
     -> dorota_opts
 + [choice.cast.bye]
     jan.cast.bye.01

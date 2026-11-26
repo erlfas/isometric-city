@@ -37,17 +37,24 @@
             priest.burial.when.tomorrow
         }
     }
-    ~ journal("journal.claim.priest.burial")
+    { holy:
+        ~ journal("journal.claim.priest.burial.holy")
+    - else:
+        ~ journal("journal.claim.priest.burial")
+    }
     -> priest_opts
 * { not buried && not carried && not holy && wound } [choice.priest.wound]
     jan.priest.wound.01
     priest.wound.01 # gesture:cross
     ~ set_flag("burial_holy")
     priest.wound.02 # gesture:nod
+    ~ journal("journal.claim.priest.burial.holy")
     -> priest_opts
 * { not rosary } [choice.priest.belongings]
     jan.priest.belongings.01
     priest.belongings.01
+    // the cut purse-cord: what Bartosz can be pressed with (bartosz.ink)
+    ~ set_flag("cord_seen")
     ~ give_item("I18")
     priest.belongings.02
     ~ journal("journal.claim.priest.rosary")

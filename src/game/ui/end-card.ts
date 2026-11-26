@@ -20,12 +20,15 @@ export function isEnding(name: string): name is EndingId { return name in ENDING
 export class EndCard {
   readonly el: HTMLDivElement;
   readonly ending: EndingId;
+  /** The epilogue shown (a line id). */
+  readonly textId: string;
   private done = false;
   /** Back to the title (once). */
   onTitle: (() => void) | null = null;
 
-  /** `kept`: the slot holds the game from before the accusation (a note says so). */
-  constructor(parent: HTMLElement, ending: EndingId, kept: boolean) {
+  /** `kept`: the slot holds the game from before the accusation (a note says so); `textId`:
+   *  the epilogue the verdict chose (council.ink `end_text`), else the ending's own. */
+  constructor(parent: HTMLElement, ending: EndingId, kept: boolean, textId: string | null = null) {
     this.ending = ending;
     const el = document.createElement('div');
     el.className = 'title-screen end-card';
@@ -42,7 +45,8 @@ export class EndCard {
     const e = ENDINGS[ending];
     el.setAttribute('aria-label', L(e.title));
     el.querySelector('.ec-title')!.textContent = L(e.title);
-    el.querySelector('.ec-text')!.textContent = L(e.text);
+    this.textId = textId ?? e.text;
+    el.querySelector('.ec-text')!.textContent = L(this.textId);
     el.querySelector('.ec-kept')!.textContent = kept ? L('end.kept') : '';
     const btn = el.querySelector<HTMLButtonElement>('.ec-title-btn')!;
     btn.textContent = L('end.button');
@@ -55,6 +59,13 @@ export class EndCard {
   get button(): { x: number; y: number } {
     const r = this.el.querySelector('.ec-title-btn')!.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+
+  /** A key pressed anywhere while the card is up (main.ts gives it every key): Enter, Space or
+   *  Esc go back to the title; nothing else acts. */
+  key(ev: KeyboardEvent): void {
+    ev.preventDefault();
+    if (!ev.repeat && (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Escape')) this.toTitle();
   }
 
   toTitle(): void {

@@ -24,9 +24,15 @@
 }
 -> bartosz_opts
 
+// (every way into the hub hits the broken promise: the greeting, an item used on him, a reaction)
 === bartosz_opts ===
+{ has_flag("broke_promise"):
+    bartosz.broken.01 # gesture:turn_away
+    -> END
+}
 ~ temp pressed = has_flag("bartosz_pressed")
 ~ temp c4 = has_clue("C4")
+~ temp cord = has_flag("cord_seen")
 ~ temp settled = has_flag("bartosz_confessed") || has_item("I7")
 * (found) [choice.bartosz.found]
     jan.bartosz.found.01
@@ -46,9 +52,10 @@
     ~ set_flag("bartosz_pressed")
     bartosz.purse.01 # gesture:cross
     bartosz.purse.02 # gesture:turn_away
+    jan.bartosz.bin.01 # thought
     ~ journal("journal.claim.bartosz.purse")
     -> bartosz_opts
-* { pressed && c4 && not settled } [choice.bartosz.belt]
+* { pressed && c4 && cord && not settled } [choice.bartosz.belt]
     jan.bartosz.belt.01
     -> bartosz_confess
 + [choice.cast.bye]
@@ -77,6 +84,7 @@ bartosz.confess.02
 
 // What he says to the things Jan shows him (items.ink show_hub).
 === bartosz_show(item) ===
+{ has_flag("broke_promise"): -> bartosz_opts }
 ~ temp settled = has_flag("bartosz_confessed") || has_item("I7")
 {
 - item == "I2": bartosz.show.i2.01 # gesture:shrug
@@ -84,6 +92,7 @@ bartosz.confess.02
     { settled:
         bartosz.show.i3.after.01
     - else:
+        jan.bartosz.show.i3.01
         bartosz.show.i3.01
         -> bartosz_confess
     }
@@ -93,7 +102,9 @@ bartosz.confess.02
 - item == "I8": bartosz.show.i8.01
 - item == "I10": bartosz.show.i10.01
 - item == "I11": bartosz.show.i11.01
-- item == "I12": bartosz.show.i12.01
+- item == "I12":
+    bartosz.show.i12.01
+    { not settled: jan.bartosz.i12.01 # thought }
 - item == "I15": bartosz.show.i15.01
 - else: bartosz.show.other.01
 }

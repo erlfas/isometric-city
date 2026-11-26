@@ -15,6 +15,8 @@
 { council_now: -> wojt_council }
 {
 - funeral_now: wojt.funeral.01
+// he remembers a scribe who breaks his word
+- has_flag("broke_promise"): wojt.greet.broke.01
 - else:
     { stopping:
     - wojt.greet.01 # gesture:nod
@@ -29,7 +31,7 @@
 ~ temp c6 = has_clue("C6")
 ~ temp promised = has_flag("promised_bartosz")
 ~ temp packet = has_item("I11")
-* [choice.wojt.work]
+* (work) [choice.wojt.work]
     jan.wojt.work.01
     wojt.work.01
     wojt.work.02 # gesture:shrug
@@ -39,7 +41,7 @@
 * { c1 } [choice.wojt.leaves]
     jan.wojt.leaves.01
     ~ set_flag("asked_leaves")
-    wojt.leaves.01 # gesture:shrug
+    { work: wojt.leaves.again.01 | wojt.leaves.01 } # gesture:shrug
     wojt.leaves.02
     ~ journal("journal.claim.wojt.leaves")
     -> wojt_opts
@@ -77,12 +79,17 @@
 
 // The council in session (E7): the wójt opens it; Jan may accuse (council.ink) or let it pass.
 === wojt_council ===
-wojt.council.01 # gesture:point@town_hall
-wojt.council.02
+{ refused_day == day:
+    wojt.council.refused.01 # gesture:shrug
+- else:
+    wojt.council.01 # gesture:point@town_hall
+    wojt.council.02
+}
 -> wojt_council_opts
 
+// A refused accusation is heard again at the next day's session (council.ink refuse).
 === wojt_council_opts ===
-+ [choice.council.accuse]
++ { refused_day != day } [choice.council.accuse]
     -> accuse
 + [choice.council.nothing]
     jan.council.nothing.01

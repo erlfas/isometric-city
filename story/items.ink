@@ -35,8 +35,10 @@ VAR shown = ""
 VAR groschen = 11
 
 === function spend_grosz() ===
-~ groschen = groschen - 1
-{ groschen <= 0:
+{ groschen > 0:
+    ~ groschen = groschen - 1
+}
+{ groschen <= 0 && has_item("I13"):
     ~ take_item("I13")
     jan.buy.last.01
 }
@@ -87,6 +89,8 @@ VAR groschen = 11
     { has_flag("note_dry"):
         jan.examine.i8.dry.01
         ~ add_clue("C5")
+        // a lead to Barbara (case section 4: she cuts the town's seals)
+        { not has_clue("C7"): jan.examine.i8.dry.02 }
     - else:
         jan.examine.i8.01
         jan.examine.i8.02
@@ -108,7 +112,8 @@ VAR groschen = 11
     }
 - target == "I14": jan.examine.i14.01
 - target == "I15": jan.examine.i15.01
-- target == "I16": jan.examine.i16.01
+- target == "I16":
+    { has_flag("key_fished"): jan.examine.i16.01 | jan.examine.i16.hers.01 }
 - target == "I17": jan.examine.i17.01
 - target == "I18": jan.examine.i18.01
 // hotspots in the town
@@ -176,6 +181,7 @@ VAR groschen = 11
 - target == "bales":
     jan.examine.bales.01
     { has_item("I9"): jan.examine.bales.thread.01 }
+    { has_item("I8") && not has_clue("C7"): jan.examine.bales.note.01 }
 - else: jan.examine.default.01
 }
 -> DONE

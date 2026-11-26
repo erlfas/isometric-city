@@ -180,6 +180,8 @@ export class StoryEvents {
   };
   /** W2: where Agnieszka stands in the lodgings' yard and what she faces (from items.json). */
   private yard: { at: P; face: P } | null = null;
+  /** E3s whose Kesselhut has reached the lodging (before their start: the visit is on). */
+  private readonly e3Arrived = new Set<string>();
   /** The ghost set this class put on the renderer (talkPair) while Jan watches an event. */
   private watchPair: Citizen[] | null = null;
   /** The camera easing in on an event the first time it is seen (real s left). */
@@ -233,6 +235,8 @@ export class StoryEvents {
     };
   }
 
+  /** The journal holds the full proof (main.ts sets it): Jan's thought at the council's first sight. */
+  proofReady: (() => boolean) | null = null;
   /** When a clue was found (clock), from the journal (main.ts sets it). */
   clueClock: ((id: string) => number | null) | null = null;
   private clueAt(id: string): number | null { return this.clueClock?.(id) ?? null; }
@@ -250,7 +254,7 @@ export class StoryEvents {
     for (const r of this.running.values()) this.tend(r, dt);
     // (from the event's start, not its call: met on his way there he is not there yet)
     this.setInk('funeral_now', this.isOn('E2'));
-    this.setInk('e3_now', this.isOn('E3'));
+    this.setInk('e3_now', this.isOn('E3') || [...this.running.values()].some((r) => r.id === 'E3' && this.e3Arrived.has(r.key)));
     this.setInk('council_now', this.isOn('E7'));
     this.morning();
     this.watch(dt);
@@ -334,7 +338,9 @@ export class StoryEvents {
   private seen(r: Running, lead: Citizen[]): void {
     r.seen = true;
     this.log.push({ key: r.key, what: 'seen', clock: this.sim.clockHours });
-    const thought = r.id === 'E2' ? 'jan.e2.watch.01' : r.id === 'E4' ? 'jan.e4.seen.01' : r.id === 'E7' ? 'jan.e7.watch.01' : null;
+    // (the council: ready, by the journal's verdict, or not yet)
+    const e7 = this.proofReady?.() ? 'jan.e7.watch.ready.01' : 'jan.e7.watch.01';
+    const thought = r.id === 'E2' ? 'jan.e2.watch.01' : r.id === 'E4' ? 'jan.e4.seen.01' : r.id === 'E7' ? e7 : null;
     if (r.id === 'E4') this.story.setFlag('e4_seen');
     if (thought) this.onToast?.(thought);
     if ((r.id !== 'E2' && r.id !== 'E7') || this.renderer.cameraOverride) return;
@@ -787,7 +793,13 @@ export class StoryEvents {
   /** E3: Kesselhut at the lodging; when Jan comes by he walks up and talks (Ink kesselhut). */
   private visit(r: Running, dt: number): void {
     const m = r.members[0];
-    if (!m || this.sim.clockHours < r.t0) return;
+    if (!m) return;
+    // (he is called from 15:30: once at the lodging the visit is on, before vespers too, so a
+    // councillor waiting at the door has his reason when Jan comes home early)
+    if (this.sim.clockHours < r.t0 && !this.e3Arrived.has(r.key)) {
+      if (!this.sim.atOverride(m.i)) return;
+      this.e3Arrived.add(r.key);
+    }
     const k = m.i, c = m.c, jan = this.player.jan, conv = this.conversation;
     if (conv.active) {
       if (conv.partner === c) r.approached = true;

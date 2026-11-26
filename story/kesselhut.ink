@@ -23,7 +23,7 @@
 === kesselhut_opts ===
 { e3_now && not has_flag("e3_done"): -> kesselhut_visit_opts }
 ~ temp c1 = has_clue("C1")
-~ temp staff = funeral_now && not has_clue("C11")
+~ temp staff = funeral_now && not has_flag("staff_seen")
 * [choice.kesselhut.mikolaj]
     jan.kesselhut.mikolaj.01
     kesselhut.mikolaj.01
@@ -52,8 +52,15 @@
 === kesselhut_staff ===
 jan.kesselhut.staff.01
 kesselhut.staff.01 # gesture:shrug
-jan.kesselhut.staff.02 # thought
+// (the watchman's tall man only once Sędziwój has told of him)
+{ has_flag("sedziwoj_confessed"):
+    jan.kesselhut.staff.02 # thought
+- else:
+    jan.kesselhut.staff.03 # thought
+}
+~ set_flag("staff_seen")
 ~ add_clue("C11")
+~ journal("journal.claim.kesselhut.staff")
 ->->
 
 === kesselhut_visit ===
@@ -63,13 +70,15 @@ kesselhut.e3.03
 -> kesselhut_visit_opts
 
 === kesselhut_visit_opts ===
-~ temp staff = not has_clue("C11")
+~ temp staff = not has_flag("staff_seen")
+// (Jan can tell him of the friars only once he knows of them himself)
+~ temp friars = has_clue("C12")
 * { staff } [choice.kesselhut.staff]
     -> kesselhut_staff -> kesselhut_visit_opts
 + [choice.e3.lie]
     jan.e3.lie.01
     kesselhut.e3.lie.01 # gesture:shrug
-+ [choice.e3.truth]
++ { friars } [choice.e3.truth]
     jan.e3.truth.01
     ~ set_flag("kesselhut_knows_friars")
     kesselhut.e3.truth.01 # gesture:nod
