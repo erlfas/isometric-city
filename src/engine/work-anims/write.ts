@@ -9,9 +9,9 @@ export default function write(t: number, p: WorkPose): void {
   const line = (t / 2.2) % 1; // one line of writing, then the hand goes back
   const along = line < 0.85 ? line / 0.85 : 1 - (line - 0.85) / 0.15;
   const scratch = line < 0.85 ? Math.sin(t * 19) * 0.025 : 0;
-  p.armL = -0.84 + 0.03 * Math.sin(t * 0.7);
+  p.armL = -0.7 + 0.03 * Math.sin(t * 0.7);
   p.armYawL = 0.5;
-  p.armR = -0.78 + scratch * (1 - think) + 0.2 * think;
+  p.armR = -0.64 + scratch * (1 - think) + 0.2 * think;
   p.armYawR = 0.4 + 0.16 * along * (1 - think);
   p.headPitch = 0.6 - 0.4 * think;
   p.headYaw = (0.08 - 0.1 * along) * (1 - think) + 0.12 * think;
