@@ -83,9 +83,10 @@ async function talk(sp) {
 async function play(plan, { end = true, record, lineShots = {} } = {}) {
   const todo = [...plan];
   const said = [];
-  for (let steps = 0; steps < 400; steps++) {
+  for (let steps = 0; ; steps++) {
     const d = await D();
     if (d.state !== 'open') break;
+    if (steps >= 400) throw new Error(`the conversation never ended (at ${d.line ?? '?'})`);
     if (d.line && said[said.length - 1] !== d.line) { said.push(d.line); if (lineShots[d.line]) await shot(lineShots[d.line], 900); }
     if (d.showing) {
       const want = todo[0]?.startsWith('show:') ? todo.shift().slice(5) : null;
@@ -158,28 +159,41 @@ async function clean(what) {
   ok(!s.duck, `${what}: town left ducked`);
 }
 
-/** Run the clock on to the council in session (day 3 or later, after 15:00). */
-async function toCouncil() {
-  for (let k = 0; k < 4; k++) {
+/** Run the clock on to the council in session (day `minDay` or later, after 15:00). */
+async function toCouncil(minDay = 3) {
+  for (let k = 0; k < 5; k++) {
     const c = await g('__lublin.game.clock()');
-    if (c.day >= 3 && c.hour >= 15.05 && c.hour < 16.3) break;
+    if (c.day >= minDay && c.hour >= 15.05 && c.hour < 16.3) break;
     await g('__lublin.sim.skipTo(15.25)');
     await page.waitForTimeout(800);
   }
   const c = await g('__lublin.game.clock()');
-  ok(c.day >= 3, `the council: day ${c.day}`);
+  ok(c.day >= minDay, `the council: day ${c.day}`);
   if (await until('__lublin.game.storyVar("council_now") === true', 20000) < 0) throw new Error('the council never sat');
 }
 
 const ACCUSE = (who, how, why) => ['choice.council.accuse', `choice.accuse.${who}`, `choice.accuse.how.${how}`, `choice.accuse.why.${why}`];
 
 /** Accuse before the council and play the verdict to its end. */
-async function accuse(who, how, why, name) {
+async function accuse(who, how, why, name, more = []) {
   await talk('wojt');
   const d = await D();
   ok(d.knot === 'wojt', `the wójt's knot (${d.knot})`);
-  const said = await play(ACCUSE(who, how, why), { lineShots: { 'kesselhut.end.word.02': `${name}_final`, 'wojt.end.justice.05': `${name}_final`, 'kesselhut.end.wrong.02': `${name}_final`, 'wojt.accuse.ev.leaves.01': `${name}_leaves` }, record: async (id) => { if (id === 'choice.accuse.kesselhut' || id === 'choice.accuse.bartosz') await shot(`${name}_accuse`); } });
+  const said = await play([...ACCUSE(who, how, why), ...more], { lineShots: { 'kesselhut.end.word.02': `${name}_final`, 'wojt.end.justice.05': `${name}_final`, 'kesselhut.end.wrong.02': `${name}_final`, 'wojt.accuse.ev.leaves.01': `${name}_leaves` }, record: async (id) => { if (id === 'choice.accuse.kesselhut' || id === 'choice.accuse.bartosz') await shot(`${name}_accuse`); } });
   return said;
+}
+
+/** After an ending: the card up, the clock held, and no key under it opens a book. */
+async function endCardHolds(name, text) {
+  if (await until('__lublin.game.ending().card', 5000) < 0) { fail(`${name}: no end card`); return; }
+  const e = await g('__lublin.game.ending()');
+  ok(e.held, `${name}: the clock held under the end card`);
+  if (text) ok(e.text === text, `${name}: the epilogue ${e.text} (want ${text})`);
+  await page.keyboard.press('j');
+  await page.keyboard.press('i');
+  await page.waitForTimeout(300);
+  ok(!(await g('__lublin.game.journal.state()')).open, `${name}: J under the end card opened the journal`);
+  ok(!(await I()).open, `${name}: I under the end card opened the satchel`);
 }
 
 async function scene(name, hash, run) {
@@ -226,17 +240,26 @@ await scene('timing', 'day=1&hour=7.2', async () => {
 await scene('refused', 'day=3&hour=15.2', async () => {
   await toCouncil();
   await talk('wojt');
-  // "he fell": the council will not hear it, the session goes on
-  await play(['choice.council.accuse', 'choice.accuse.kesselhut', 'choice.accuse.how.fell'], { end: false });
+  // "he fell": the council will not hear it; the conversation ends
+  let said = await play(['choice.council.accuse', 'choice.accuse.kesselhut', 'choice.accuse.how.fell']);
+  ok(said.includes('wojt.accuse.refused.01'), '"he fell": refused');
+  ok((await D()).state === 'idle', 'a refusal ends the conversation');
+  // the same session: heard today, the accusation is not offered again
+  await talk('wojt');
+  said = await play([], { end: false });
   let d = await D();
-  ok(d.history.includes('wojt.accuse.refused.01'), '"he fell": refused');
-  ok(d.choices.some((c) => c.id === 'choice.council.accuse'), 'the session goes on after a refusal');
-  // Kesselhut, struck, forged, with nothing at all to lay out: refused
-  await play(ACCUSE('kesselhut', 'struck', 'forged').slice(0), { end: false });
-  d = await D();
-  ok(d.history.includes('jan.accuse.ev.none.01') && d.history.includes('wojt.accuse.refused.01'), 'nothing to lay out: refused');
-  await shot('refused');
+  ok(d.choices.length && !d.choices.some((c) => c.id === 'choice.council.accuse'), `refused today: no second accusation in the same session (${d.choices.map((c) => c.id)})`);
+  ok(said.includes('wojt.council.refused.01'), 'the wójt: you have had your hearing today');
   await play(['choice.council.nothing']);
+  // the next day's session: Kesselhut, struck, forged, with nothing at all to lay out: refused
+  await toCouncil(4);
+  await talk('wojt');
+  await play([], { end: false });
+  d = await D();
+  ok(d.choices.some((c) => c.id === 'choice.council.accuse'), 'the next day: the accusation offered again');
+  said = await play(ACCUSE('kesselhut', 'struck', 'forged'));
+  ok(said.includes('jan.accuse.ev.none.01') && said.includes('wojt.accuse.refused.01'), 'nothing to lay out: refused');
+  await shot('refused');
   const e = await g('__lublin.game.ending()');
   ok(e.name === null && !e.card, `no ending after a refusal (${e.name})`);
   await clean('refused');
@@ -249,9 +272,10 @@ await scene('word', 'day=3&hour=14.5', async () => {
   await toCouncil();
   const said = await accuse('kesselhut', 'struck', 'forged', 'word');
   ok(said.includes('kesselhut.end.word.02'), 'Kesselhut thanks him for his discretion');
+  ok(said.includes('jan.accuse.ev.bridge.01') && !said.includes('jan.accuse.ev.wound.01'), 'C4 alone: the bridge laid out, not the wound');
   const e = await g('__lublin.game.ending()');
   ok(e.name === 'word', `ending: the councillor's word (${e.name})`);
-  if (await until('__lublin.game.ending().card', 5000) < 0) fail('word: no end card');
+  await endCardHolds('word', 'end.word.text');
   await shot('end_word', 2200);
 });
 
@@ -260,11 +284,12 @@ await scene('wrong', 'day=3&hour=14.5', async () => {
   await pickUp('spectacles', 'I3');
   await toCouncil();
   const said = await accuse('bartosz', 'pushed', 'theft', 'wrong');
-  ok(said.includes('wojt.end.wrong.bartosz.01'), 'the miller to the pillory');
+  // (no purse found: the wójt does not call him a corpse-robber)
+  ok(said.includes('wojt.end.wrong.bartosz.nopurse.01') && !said.includes('wojt.end.wrong.bartosz.01'), 'the miller to the pillory, without the purse');
   ok(said.includes('kesselhut.end.wrong.02'), 'Kesselhut offers his support');
   const e = await g('__lublin.game.ending()');
   ok(e.name === 'wrong', `ending: the wrong man (${e.name})`);
-  if (await until('__lublin.game.ending().card', 5000) < 0) fail('wrong: no end card');
+  await endCardHolds('wrong', 'end.wrong.text.bartosz');
   await shot('end_wrong', 2200);
 });
 // ---------------------------------------------------------------- justice
@@ -336,16 +361,21 @@ await scene('justice', 'day=1&hour=9', async () => {
   await page.waitForTimeout(1500);
   await toCouncil();
   const before = await g('__lublin.game.clock()');
-  const said = await accuse('kesselhut', 'struck', 'forged', 'justice');
+  // (promised silence to Bartosz: the wójt asks where the note came from; Jan keeps his word)
+  const said = await accuse('kesselhut', 'struck', 'forged', 'justice', ['choice.accuse.note.keep']);
   ok(said.includes('wojt.accuse.ev.leaves.01'), 'the leaves read aloud');
+  ok(said.includes('wojt.accuse.note.keep.01'), 'the note\'s source asked, the promise kept');
+  ok(said.includes('jan.accuse.ev.wound.01') && said.includes('jan.accuse.ev.bridge.01'), 'the wound and the bridge laid out');
   ok(said.includes('wojt.end.justice.05'), 'Jan confirmed as scribe');
+  ok(!(await I()).flags.includes('broke_promise'), 'the promise kept');
   const e = await g('__lublin.game.ending()');
   ok(e.name === 'justice', `ending: justice (${e.name})`);
-  ok(e.kept, 'the game from before the accusation kept');
-  if (await until('__lublin.game.ending().card', 5000) < 0) fail('justice: no end card');
+  ok(e.kept && e.keptClock !== null && e.keptClock >= before.clock - 0.01, `the game from when the council's conversation opened kept (${e.keptClock} vs ${before.clock})`);
+  await endCardHolds('justice', 'end.justice.text');
   await shot('end_justice', 2200);
+  // the slot rewritten by the ending with that save (not the last autosave before it)
   const slot = await g('__lublin.game.save.read()');
-  ok(slot.status === 'ok' && slot.data.clock <= before.clock + 0.05, `the slot holds the game from before the accusation (${slot.status}, ${slot.data?.clock} vs ${before.clock})`);
+  ok(slot.status === 'ok' && Math.abs(slot.data.clock - e.keptClock) < 1e-6, `the slot holds the game from before the accusation (${slot.status}, ${slot.data?.clock} vs ${e.keptClock})`);
   ok(!(await g('__lublin.game.save.auto()')).enabled, 'no saving after the ending');
   // the end card's button: the title, Continue there again
   const b = (await g('__lublin.game.ending()')).button;
@@ -354,6 +384,17 @@ await scene('justice', 'day=1&hour=9', async () => {
   if (await until('typeof __lublin !== "undefined" && __lublin.ready && !!__lublin.game.title()', 60000) < 0) throw new Error('no title after the end card');
   const t2 = await g('__lublin.game.title()');
   ok(t2.open && !t2.continue.disabled, 'back on the title, Continue offered (before the accusation)');
+  // Continue: the council in session again, no ending, the accusation offered
+  await page.mouse.click(t2.continue.x, t2.continue.y);
+  if (await until('!__lublin.game.title().open', 10000) < 0) throw new Error('Continue after the ending did nothing');
+  await page.waitForTimeout(1500);
+  ok(await until('__lublin.game.storyVar("council_now") === true', 20000) >= 0, 'Continue: the council in session');
+  const e2 = await g('__lublin.game.ending()');
+  ok(e2.name === null && !e2.card, `Continue: no ending (${e2.name})`);
+  await talk('wojt');
+  await play([], { end: false });
+  ok((await D()).choices.some((c) => c.id === 'choice.council.accuse'), 'Continue: the accusation offered again');
+  await play(['choice.council.nothing']);
 });
 
 console.log(fails.length ? `playthrough_check: FAIL (${fails.length})` : 'playthrough_check: OK');

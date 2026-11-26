@@ -983,6 +983,7 @@ async function bootstrap() {
       },
       combine: (a, b) => items.combine(a, b),
       ending: () => ({ name: story.ending, card: !!endCard, button: endCard?.button ?? null, kept: !!beforeAccusation,
+        keptClock: beforeAccusation?.clock ?? null, text: endCard?.textId ?? null, held: sim.clockHeld,
         accused: [story.variable('accused'), story.variable('accused_how'), story.variable('accused_why')].map(String) }),
       showItem: (id) => items.pickToShow(id),
       give: (id) => story.give(id),
