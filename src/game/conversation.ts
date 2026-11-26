@@ -46,6 +46,8 @@ import { tradeLabel } from './ui/citizen-card';
  *  the room above the panel (140 of 650 px at 1600x900); at 7 about 200 px, the kits' hats,
  *  tools and Jan's tablet read and nothing looks crude (KEY_FINDINGS 26). */
 export const ZOOM = 7;
+/** The zoom before M7: the widest the pair's width may push it (a portrait phone, 3.5 m apart). */
+const WIDE_ZOOM = 10;
 /** The framing zoom with others framed with the pair (the council's bench). */
 const GROUP_ZOOM = 14;
 /** Camera ease in (s). */
@@ -609,11 +611,16 @@ export class Conversation {
     const panel = this.panel.heightFraction() + 46 / Math.max(1, window.innerHeight);
     const room = Math.max(0.2, 1 - panel - top);
     // 1.95 m figures (hats) take up to 70% of the room left above the panel
-    const zoom = Math.max(this.extras.length ? GROUP_ZOOM : ZOOM, (1.95 * COS_PITCH) / (room * 0.7));
+    let zoom = Math.max(this.extras.length ? GROUP_ZOOM : ZOOM, (1.95 * COS_PITCH) / (room * 0.7));
+    const yaw = this.renderer.currentRotationAngle + Math.PI / 4;
+    // and the pair's width across the screen plus a figure's breadth (a portrait phone shows
+    // zoom x 390/844 m across: 3.2 m at 7), never wider than the zoom before M7
+    const across = Math.abs(((jan.currentX ?? 0) - (c.currentX ?? 0)) * Math.cos(yaw) - ((jan.currentZ ?? 0) - (c.currentZ ?? 0)) * Math.sin(yaw));
+    const aspect = Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight);
+    if (!this.extras.length) zoom = Math.max(zoom, Math.min(WIDE_ZOOM, (across + 1.0) / aspect));
     // feet a little above the panel's top edge
     const feet = 1 - panel - room * 0.12;
     const k = ((feet - 0.5) * zoom) / SIN_PITCH;
-    const yaw = this.renderer.currentRotationAngle + Math.PI / 4;
     return { x: mx - Math.sin(yaw) * k, z: mz - Math.cos(yaw) * k, zoom };
   }
 
