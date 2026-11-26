@@ -650,7 +650,7 @@ export class ItemPlay {
     let n = 0;
     if (!this.satchel.open && !this.conv.open) {
       for (const h of this.hot.list) {
-        if (h.kind !== 'item') continue;
+        if (h.kind !== 'item' && !this.markerLead(h.id)) continue;
         if (!this.hot.active(h)) continue;
         if (Math.hypot(h.centre.x - (jan.currentX ?? 0), h.centre.z - (jan.currentZ ?? 0)) > GLINT_RANGE) continue;
         const pt = this.glintPts[n] ?? (this.glintPts[n] = { id: '', x: 0, y: 0 });
@@ -664,6 +664,22 @@ export class ItemPlay {
     if (n && !this.hinted && !this.conv.active && (this.hintReady?.() ?? true)) {
       this.hinted = true;
       this.onToast?.('hint.items');
+    }
+  }
+
+  /** A marker hotspot (no model, never outlined: story/items.json `marker`) glints once a lead
+   *  points to it and until what it gives is had: the grate with the hook in the satchel, the
+   *  grain bin once the miller swore over the purse, the yard door with the key, the mark over
+   *  Pod Kotłem's door and the bales with the note's wax (the bales with the thread too). */
+  private markerLead(id: string): boolean {
+    const f = this.story.flags, c = this.story.clues, has = (i: string) => this.inv.has(i);
+    switch (id) {
+      case 'wheel_grate': return has('I15') && !f.has('key_fished');
+      case 'grain_bin': return f.has('bartosz_pressed') && !f.has('purse_found') && !has('I7') && !f.has('promised_bartosz');
+      case 'lodgings_door': return has('I16') && !f.has('lodgings_open');
+      case 'kettle_mark': return has('I8') && !c.has('C7');
+      case 'bales': return (has('I8') && !c.has('C7')) || (has('I9') && !c.has('C9'));
+      default: return false;
     }
   }
 

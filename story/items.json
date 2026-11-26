@@ -44,7 +44,7 @@
     { "id": "lantern", "kind": "item", "item": "I4", "at": [95.5, 0, -203.0], "yaw": 2.1, "scale": 1.6, "reach": "ground" },
     { "id": "hook", "kind": "item", "item": "I15", "at": [121.8, 0, -214.6], "yaw": 0.3, "scale": 1.0, "reach": "ground" },
     { "id": "wheel_grate", "kind": "fixed", "name": "spot.grate.name", "inline": "spot.grate.inline", "marker": true, "radius": 1.2,
-      "at": [126.0, 0.4, -211.6], "stand": [121.2, -213.4] },
+      "at": [125.0, 0.6, -211.1], "stand": [121.2, -213.4] },
     { "id": "grain_bin", "kind": "fixed", "name": "spot.bin.name", "inline": "spot.bin.inline", "marker": true, "radius": 0.8,
       "at": [126.0, 0.7, -219.4], "stand": [126.0, -220.6] },
     { "id": "lodgings_door", "kind": "fixed", "name": "spot.lodgings.name", "inline": "spot.lodgings.inline", "marker": true, "radius": 0.9,
