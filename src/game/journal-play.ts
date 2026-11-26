@@ -30,6 +30,8 @@ const WRITE_AFTER_CLUE_MS = 5000;
 const CLUE_TOASTS = 3;
 /** toastDue for a clue past those: no toast, he writes it down. */
 const WRITE_ONLY = '(write)';
+/** He finishes writing this long after the book shuts on new entries (ms). */
+const CLOSE_WRITE_MS = 2500;
 
 export class JournalPlay {
   private holdingClock = false;
@@ -48,6 +50,8 @@ export class JournalPlay {
   private unreadTab: JournalTab | null = null;
   /** Bumped when a portrait is kept (the save writes them only when it changed). */
   picturesSerial = 0;
+  /** Entries new to him while the book was open (he finishes writing them when it shuts). */
+  private newWhileOpen = false;
   private portraitsSeen = -1;
   private peopleSeen = -1;
 
@@ -74,6 +78,7 @@ export class JournalPlay {
     d.panel.onClose = () => this.close();
     d.panel.onTab = (t) => this.showTab(t);
     d.journal.onChange = (what) => {
+      if (what === 'clue' && this.open) this.newWhileOpen = true;
       if (what === 'clue' && !this.open) {
         // the hint, then the toast for the first few clues; later he only writes it down (the
         // button's mark says the rest): a toast on every one of the 13 was noise (M7 tuning)
@@ -110,7 +115,8 @@ export class JournalPlay {
    *  he walks; a loop someone else set (the conversation's) is left alone. */
   private updateWriting(): void {
     const jan = this.player.jan;
-    const want = !jan.isMoving && !jan.pose && !this.player.rider?.mounted && !this.conv.active
+    // a gesture (a reach, the mount) or a conversation ends the writing: its arms are turned in
+    const want = !jan.isMoving && !jan.pose && !jan.gesture && !this.player.rider?.mounted && !this.conv.active
       && (this.open || performance.now() < this.writeUntil);
     const free = jan.activityAnim === undefined || jan.activityAnim === 'idle' || jan.activityAnim === 'write';
     if (want && free) {
@@ -147,6 +153,7 @@ export class JournalPlay {
     // on the page with the new entries (if any), else where it was left
     const first = tab ?? (this.journal.unread && this.unreadTab ? this.unreadTab : this.panel.tab);
     this.unreadTab = null;
+    this.newWhileOpen = this.journal.unread;
     this.journal.unread = false;
     this.panel.setUnread(false);
     this.panel.show();
@@ -160,6 +167,9 @@ export class JournalPlay {
     if (this.holdingClock) { this.sim.releaseClock(); this.holdingClock = false; }
     this.audio.setJournal(false);
     this.audio.itemSound('flap');
+    // the book covered him while he wrote: he is seen finishing once it shuts (M7 review)
+    if (this.newWhileOpen) this.noteDown(CLOSE_WRITE_MS);
+    this.newWhileOpen = false;
   }
 
   showTab(t: JournalTab): void {

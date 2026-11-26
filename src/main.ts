@@ -270,7 +270,8 @@ async function bootstrap() {
     journal, panel: journalPanel });
   journalPlay.onToast = (id) => (id === 'hint.journal' ? sayHint(id) : say(id));
   // the clue's toast after Jan's remark about it (drawn over it, neither could be read)
-  journalPlay.canToast = () => !remarks.busy && !conversation.active && !items.busy && !title?.open;
+  // and while the satchel is open: its panel covers Jan, and from the 4th clue his writing is the only sign
+  journalPlay.canToast = () => !remarks.busy && !conversation.active && !items.busy && !items.satchelOpen && !title?.open;
   // one book open at a time: the journal shuts the satchel (the satchel shuts it: frame())
   journalPlay.beforeOpen = () => { if (sleep.busy || title?.open || endCard) return false; if (items.satchelOpen) { if (items.satchelMode !== 'browse') return false; items.closeSatchel(true); } return true; };
   conversation.onOpened = (c, isStory) => {
