@@ -270,7 +270,11 @@ if (q) {
   // the partner taken away: it ends
   await g(`__lublin.game.talk(${JSON.stringify(q.id)}, true)`);
   if ((await D()).state === 'open') {
-    await g(`(() => { const s = __lublin.sim, i = s.indexOf(${JSON.stringify(q.id)}); s.px[i] += 9; s.pz[i] += 9; })()`);
+    // 13 m farther from Jan, straight away from him: opened at once, the two may stand far apart
+    // and a fixed +9, +9 could bring the partner nearer (it did once Jan walked faster, M7)
+    await g(`(() => { const s = __lublin.sim, i = s.indexOf(${JSON.stringify(q.id)}), j = __lublin.game.jan();
+      const dx = s.px[i] - j.x, dz = s.pz[i] - j.z, l = Math.hypot(dx, dz) || 1;
+      s.px[i] += dx / l * 13; s.pz[i] += dz / l * 13; })()`);
     const tEnd = await until('__lublin.game.dialogue().state === "idle"', 3000);
     console.log(`partner moved 13 m away: conversation ended after ${tEnd} ms`);
     if (tEnd < 0) { fail('conversation did not end when the partner moved away'); await g('__lublin.game.close()'); }
