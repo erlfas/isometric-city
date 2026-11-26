@@ -42,7 +42,7 @@ Kesselhut is a councillor (*rajca*) and holds the second key to the register che
 | Day −1, ~22:00 | Footbridge | The killing. Mikołaj's lantern breaks and falls into the reeds by the bridge's south end. His spectacles fall onto the bank below the bridge. |
 | Day −1, ~23:00 | Kraków Gate | Kesselhut is let in through the wicket for a Hungarian florin. |
 | Day 0, matins | Mill | Bartosz finds the body and takes the purse, which holds the note, a few groschen and Mikołaj's small seal. Then he raises the alarm. |
-| Day 0, terce | Fara (parish church) | The body is laid out in a side chapel. |
+| Day 0, terce | Fara (parish church) | The body is laid out on a bier before the church. |
 | Day 0, night | Lodgings | Kesselhut searches the document chest. A thread of dyed Flemish broadcloth catches on the hasp. The housekeeper hears footsteps but is afraid to look. |
 | Day 0, vespers | Brewer's, ul. Kozia | Sędziwój spends the florin on drink and a debt. The brewer keeps the coin as a curiosity. |
 | **Day 1, 10:00** | **Kraków Gate** | **Jan arrives on the travelling wagon. The game begins.** |
@@ -54,18 +54,18 @@ Kesselhut is a councillor (*rajca*) and holds the second key to the register che
 
 ## 3. Places
 
-Coordinates from `public/city_plan.json`. Which parcels exactly are picked in M5.
+Coordinates from `public/city_plan.json`; as built in M5-M6 (KEY_FINDINGS §24-25; the journal's places are `story/case.json` `places`).
 
 | Place | Plan id / position | Role in the story |
 |---|---|---|
 | Kraków Gate | `gate_krakow` (−160, −80) | Opening scene; the wicket; Sędziwój's post at night. Shuts at compline (21:00). |
 | Town hall | `town_hall` (0, 0) | Jan's desk, the register chest, the wójt by day, council session. |
 | Jan's lodging | `p_001_player_workshop` (−235, −120), Kraków suburb | Bed, sleep and save. Its current residents and workers move elsewhere. |
-| Mikołaj's lodgings | a small tenement near the town hall (picked in M5) | Housekeeper; document chest; wax tablet. |
+| Mikołaj's lodgings | `p_038`, the yard door east of it (62.4, −21) | Housekeeper (in the yard by day, W2); his table with the wax tablet and his document chest are in the yard (no interiors for items), shown once the yard door is opened. |
 | Kesselhut's house *Pod Kotłem* | `p_020` (10, 34), Rynek north side, patrician stepped kamienica | Home; merchant mark carved over the door. |
 | Szmatruz | `szmatruz` (22, −20) | Kesselhut's cloth stall by day; bales sealed with his mark. |
-| Fara | `parish_fara` (130, 20) | The body in the side chapel, days 1–2; funeral. |
-| Dominican friary | `dominican_monastery` (−60, −90) | Brother Wincenty; the packet in the friary library. |
+| Fara | `parish_fara` (130, 20) | The body on its bier before the south porch, days 1–2 (the church has no interior); funeral. |
+| Dominican friary | `dominican_monastery`, its gate (70, −60), door at (70, −46.7) | Brother Wincenty (before the gate by day, W3); the packet in his keeping. |
 | Footbridge | `most_bystrzycki` (96.5, −194.8) | Scene of the killing; lantern in the reeds; spectacles on the bank. |
 | Watermill | `p_watermill_bystrzyca` (128.5, −215.2); race starts at the bridge's south end | Bartosz; wheel grate; purse hidden in a grain bin. |
 | Brewer's | a brewer near the Kraków Gate, e.g. ul. Kozia `p_071` (−122.8, −6.3) | The guard's tavern; the florin. |
@@ -102,7 +102,7 @@ Each clue has at least two routes (the story lint checks this). **Bold** clues a
 |---|---|---|---|---|
 | C1 | Leaves are cut out of the register | Examine the register at his desk, day 1 (tutorial). | The wójt mentions "Mikołaj's mess, pages missing". | — |
 | **C2** | **The leaves concerned Kesselhut's house and exemptions** | The register's own index at the front still lists the cut entries: examine the register with Mikołaj's spectacles (I3), since the index is faded and tiny. | Mikołaj's wax tablet (I6) at his lodgings: "K. — not my hand. Sale before the judgment?" | Reading the packet (I11) gives this too. |
-| C3 | He didn't fall by accident: he was struck from behind | Examine the body in the Fara side chapel (days 1–2): wound on the back of the head. | Bartosz describes the wound when pressed. | — |
+| C3 | He didn't fall by accident: he was struck from behind | Examine the body on its bier before the Fara (days 1–2): wound on the back of the head. | Bartosz describes the wound when pressed. | — |
 | C4 | He went into the water at the footbridge, not at the mill | The broken lantern (I4) in the reeds at the bridge's south end. | The spectacles (I3) on the bank below the bridge. | — |
 | C5 | He went to meet someone | Agnieszka: "a debt to settle on the river". | The note (I8) from the purse. | — |
 | C6 | Bartosz took the purse | Search the mill while it is empty (after E5): the purse (I7) is in a grain bin. | Show Bartosz the spectacles or describe the empty belt; he breaks down and hands it over if Jan promises silence (a moral choice: the promise binds later dialogue with the wójt). | — |

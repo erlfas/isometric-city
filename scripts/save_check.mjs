@@ -539,7 +539,7 @@ async function phone() {
   await page.touchscreen.tap(btn.x, btn.y);
   await page.waitForTimeout(400);
   let j = await g('__lublin.game.journal.state()');
-  ok(j.open && j.text.includes('one who keeps secrets'), 'tap opens the journal on Findings with C12');
+  ok(j.open && j.text.includes("in someone's keeping"), 'tap opens the journal on Findings with C12');
   const tabs = await g('[...document.querySelectorAll(".jr-tab, .jr-close")].map((b) => { const r = b.getBoundingClientRect(); return Math.min(r.width, r.height); })');
   ok(tabs.every((s) => s >= 44), `tabs and close at least 44 px (${tabs.map((s) => s.toFixed(0)).join(', ')})`);
   const c = await g('__lublin.game.journal.tabScreen("case")');

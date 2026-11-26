@@ -249,6 +249,10 @@ if (!only || only.includes('E3')) {
     await g(`__lublin.game.save.apply(${JSON.stringify(save)})`);
     s = await ev();
     ok(run(s)?.id === 'E3' && run(s).members[0].there, 'after the load: waiting at the door again');
+    // (Jan can tell him of the friars only once he knows of them: the letter read, C12)
+    await g('__lublin.game.examine("I2")');
+    for (let k = 0; k < 150 && await g('!!__lublin.game.items().remark || !!__lublin.game.items().action'); k++) await page.waitForTimeout(100);
+    ok((await g('__lublin.game.items().clues')).includes('C12'), 'the letter read: C12');
     await g('__lublin.game.teleport(-224, -110)');
     const t2 = await step(4, "s.running.some((q) => q.id === 'E3' && q.approached)");
     let d = await g('__lublin.game.dialogue()');
