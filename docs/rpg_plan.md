@@ -272,6 +272,10 @@ Each milestone ends playable and checked with `shoot.mjs`/`probe.mjs`, `npm run 
 - The `char_scribe` kit (dark robe, ink case, tablet at the belt, a distinctive hat), with a writing work loop for the journal moment.
 - Tuning pass on walking speed, framing and hint frequency.
 - KEY_FINDINGS section; AGENTS.md pointers; the catalog.
+- **As built (2026-11-26, branch `rpg-m7`):**
+  - **`char_scribe`** (`characters/char_scribe.py`): dark blue robe to mid-calf, belted; a brown hood with shoulder cape and liripipe (the distinctive hat); ink horn and pen case on one cord; the satchel; the wax tablet in his left hand (not at the belt: the writing loop writes on it) and the stylus in his right. Drawn in `char_merchant`'s crowd batches (`kit.batch_with`): no draw calls of its own (66 / 82 / 227 unchanged).
+  - **`write`** loop (`src/engine/work-anims/write.ts`, `WorkPose.armYawL/R` turn the arms in at the shoulder): while the journal is open and for 5 s after a clue is noted, standing on foot and not talking. Standing, not seated at a desk.
+  - **Tuning** (KEY_FINDINGS §26, `scripts/walk_times.mjs`): Jan walks at 1.25 x the town's pace (gate to town hall 71 -> 57 s, Fara to bridge 110 -> 94 s; running 31 / 54 s); conversations framed at zoom 7, not 10; "Noted in my journal" only for the first three clues, later Jan writes the clue down without a toast.
 
 ---
 

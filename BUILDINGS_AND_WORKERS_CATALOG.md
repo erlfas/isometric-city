@@ -374,6 +374,12 @@ All 18 worker archetypes are modeled at $1.75\text{m}$ scale with distinct 14th-
 | Farrier | `char_blacksmith` | leather apron, bare head | `shoe` at the tie post, the anvil otherwise |
 | Saddler | `char_tanner` | oiled apron | `stitch` at the tack-room bench |
 
+**The player** (as built, `char_scribe` kit, RPG M7; KEY_FINDINGS §26):
+
+| Who | Kit | Look | Work |
+|---|---|---|---|
+| Jan of Sandomierz, scribe | `char_scribe` (drawn in `char_merchant`'s batches) | dark blue wool robe to mid-calf (`#34476e`, not black: it must read at night), belted; brown hood with shoulder cape and a liripipe down the back; ink horn and pen case on one cord at the right hip; leather satchel on a strap over the right shoulder, at the left hip behind; wax tablet (dark green wax in a wooden frame) in the left hand, bone stylus in the right | `write`: the tablet held up, the hands turned in to meet over it, short lines scratched along it, now and then the head up to think; while the journal is open and for 5 s after a clue |
+
 ### Detailed Worker Profiles (Examples)
 
 #### `worker_blacksmith_master`
