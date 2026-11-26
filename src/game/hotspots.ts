@@ -48,6 +48,8 @@ export function placeHotspots(data: ItemsData,
 /** Hotspot picking radius on screen (px): mouse, touch. */
 const PICK_PX = 26;
 const PICK_TOUCH_PX = 38;
+/** A marker's pick radius on screen at most this many times the base. */
+const MARKER_CAP = 1.6;
 /** Outline width (px on screen). */
 const OUTLINE_PX = 2.2;
 
@@ -155,7 +157,9 @@ export class Hotspots {
       if (!this.active(h)) continue;
       const p = this.renderer.worldToScreenTo(h.centre.x, h.centre.y, h.centre.z, this.sp);
       const d = Math.hypot(p.x - sx, p.y - sy);
-      const r = Math.max(base, h.radius * pxPerM);
+      // (a marker's pick is capped on screen: close up, the mill's grate must not take a tap
+      // meant for the miller standing by it)
+      const r = Math.max(base, h.def.marker ? Math.min(h.radius * pxPerM, base * MARKER_CAP) : h.radius * pxPerM);
       if (d < r && d < bestD) { bestD = d; best = h; }
     }
     return best;

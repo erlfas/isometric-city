@@ -279,6 +279,7 @@ for (const h of itemsData.hotspots ?? []) {
   // a marker (M6) has no model: a fixed place on what the town draws, picked within `radius`
   if (h.marker !== undefined && (h.marker !== true || h.kind !== 'fixed' || h.model || h.models)) bad(`${where}: marker is true, on a fixed hotspot without models`);
   if (h.radius !== undefined && !Number.isFinite(h.radius)) bad(`${where}: radius must be a number`);
+  if (h.marker && (!(h.radius > 0) || !Array.isArray(h.stand))) bad(`${where}: a marker needs a radius and a stand (nothing drawn to measure)`);
   const models = h.marker ? [] : h.models?.length ? h.models.map((m) => m.model) : [h.model ?? `item_${h.item}`];
   for (const m of models) {
     modelsUsed.add(m);
@@ -356,12 +357,16 @@ for (const n of glbNodes) {
 {
   const KEY_ITEMS = ['I2', 'I3', 'I7', 'I8', 'I10', 'I11', 'I12'];
   const all = inkSrc.map(([, s]) => s).join('\n');
+  // (within its own file: the last knot of a file ends there, not at the next file's first)
   const knotText = (name) => {
-    const m = all.match(new RegExp(`^===\\s*${name}\\b[^\\n]*$`, 'm'));
-    if (!m) return null;
-    const rest = all.slice(m.index + m[0].length);
-    const next = rest.search(/^===/m);
-    return next < 0 ? rest : rest.slice(0, next);
+    for (const [, src] of inkSrc) {
+      const m = src.match(new RegExp(`^===\\s*${name}\\b[^\\n]*$`, 'm'));
+      if (!m) continue;
+      const rest = src.slice(m.index + m[0].length);
+      const next = rest.search(/^===/m);
+      return next < 0 ? rest : rest.slice(0, next);
+    }
+    return null;
   };
   const hub = knotText('show_hub') ?? '';
   for (const s of speakers) {
@@ -370,11 +375,17 @@ for (const n of glbNodes) {
     if (!show) { bad(`ink: ${s.knot} has a hub but no ${s.knot}_show(item) knot`); continue; }
     if (!hub.includes(`"${s.id}": -> ${s.knot}_show(item)`)) bad(`ink: show_hub does not send "${s.id}" to ${s.knot}_show`);
     for (const it of KEY_ITEMS) if (!show.includes(`item == "${it}"`)) bad(`ink: ${s.knot}_show has no reaction to key item ${it}`);
+    // back to the hub at its end, never DONE (that would close the conversation from the main flow)
+    const body = show.split('\n').map((l) => l.replace(/\/\/.*$/, '').trim()).filter(Boolean);
+    if (body[body.length - 1] !== `-> ${s.knot}_opts`) bad(`ink: ${s.knot}_show does not end with -> ${s.knot}_opts`);
+    if (/->\s*DONE\b/.test(show)) bad(`ink: ${s.knot}_show diverts to DONE`);
   }
+  // the ending first in its final scene: an Esc mid-verdict still ends the game
   for (const e of ['justice', 'word', 'wrong']) {
     const k = knotText(`end_${e}`);
-    if (!k) bad(`ink: ending knot end_${e} is missing`);
-    else if (!k.includes(`ending("${e}")`)) bad(`ink: end_${e} does not call ending("${e}")`);
+    if (!k) { bad(`ink: ending knot end_${e} is missing`); continue; }
+    const first = k.split('\n').map((l) => l.replace(/\/\/.*$/, '').trim()).find(Boolean);
+    if (first !== `~ ending("${e}")`) bad(`ink: end_${e} does not call ending("${e}") first (${first})`);
   }
 }
 

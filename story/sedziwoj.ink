@@ -1,5 +1,6 @@
-// Sędziwój, the night watchman of the Kraków Gate (case section 4): saw Mikołaj go out at
-// about 20:30, and let a hooded man in through the wicket after 23:00 for a gold coin. He lies
+// Sędziwój, the night watchman of the Kraków Gate (case section 4): saw Mikołaj go out not long
+// before compline (about 20:30), and let a hooded man in through the wicket two hours past
+// compline (after 23:00) for a gold coin; he tells time by the bells. He lies
 // about the bribe ("never opened the wicket") until shown the florin (I12) or threatened with
 // the wójt once Jan knows of the gold (C10): then C10 and C11 (the tall man, the fur-lined
 // cloak, the iron-shod staff, "spoke Polish like a German").
@@ -25,6 +26,8 @@
 * { left } [choice.sedziwoj.wicket]
     jan.sedziwoj.wicket.01
     sedziwoj.wicket.01 # gesture:shrug
+    // a lead to Dorota's brew-house (C10)
+    { not has_clue("C10"): jan.sedziwoj.wicket.02 # thought }
     ~ journal("journal.claim.sedziwoj.wicket")
     -> sedziwoj_opts
 * { gold && not told } [choice.sedziwoj.threaten]
